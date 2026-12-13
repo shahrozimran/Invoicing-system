@@ -20,7 +20,6 @@ jobs:
         shell: pwsh
     env:
       VERSION: 1.0.${{ github.run_number }}
-      RELEASE_DIRECTORY: ${{ runner.temp }}\fbr-windows-release
     steps:
       - name: Check out the pushed commit
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -31,7 +30,10 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - name: Build the Windows installer
-        run: ./desktop/packaging/Build-WindowsRelease.ps1 -Version $env:VERSION -OutputDirectory $env:RELEASE_DIRECTORY
+        run: |
+          $directory = Join-Path $env:RUNNER_TEMP 'fbr-windows-release'
+          "RELEASE_DIRECTORY=$directory" >> $env:GITHUB_ENV
+          ./desktop/packaging/Build-WindowsRelease.ps1 -Version $env:VERSION -OutputDirectory $directory
       - name: Install and verify the local demo
         run: |
           $setup = Join-Path $env:RELEASE_DIRECTORY "FBR-Invoicing-Setup-$env:VERSION-win-x64.exe"
