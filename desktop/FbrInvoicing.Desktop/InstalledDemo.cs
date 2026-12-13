@@ -146,13 +146,15 @@ internal static class InstalledDemo
     private static async Task<(int Code, string Output)> RunAsync(string name, string[] args, string? password = null)
     {
         var start = StartInfo(Path.Combine(PostgresBin, name), args);
-        start.RedirectStandardOutput = true;
-        start.RedirectStandardError = true;
+        // pg_ctl can leave inherited stream handles open in the detached PostgreSQL server.
+        var capture = name == "psql.exe";
+        start.RedirectStandardOutput = capture;
+        start.RedirectStandardError = capture;
         if (password is not null)
             start.Environment["PGPASSWORD"] = password;
         using var process = Process.Start(start) ?? throw new InvalidDataException($"Windows could not start {name}.");
-        var output = process.StandardOutput.ReadToEndAsync();
-        var errors = process.StandardError.ReadToEndAsync();
+        var output = capture ? process.StandardOutput.ReadToEndAsync() : Task.FromResult("");
+        var errors = capture ? process.StandardError.ReadToEndAsync() : Task.CompletedTask;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(50));
         try { await process.WaitForExitAsync(timeout.Token); }
         catch (OperationCanceledException)
