@@ -9,6 +9,9 @@
     <Product>FBR Invoicing</Product>
     <ApplicationIcon>Assets/FbrInvoicing.ico</ApplicationIcon>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(LocalDevelopmentClient)' == 'true'">
+    <DefineConstants>$(DefineConstants);LOCAL_DEVELOPMENT_CLIENT</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../shared/*.cs" Link="%(Filename)%(Extension)" />
     <Resource Include="Assets/FbrInvoicing.ico" />

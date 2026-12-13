@@ -99,7 +99,7 @@ if (-not $ready) { throw "The demo API did not become ready. See $demoDirectory/
 if (-not $BackendOnly) {
     $desktopProject = Join-Path $PSScriptRoot 'FbrInvoicing.Desktop'
     if (-not $NoBuild) {
-        dotnet build $desktopProject --configuration $DesktopConfiguration --nologo
+        dotnet build $desktopProject --configuration $DesktopConfiguration -p:LocalDevelopmentClient=true --nologo
         if ($LASTEXITCODE -ne 0) { throw 'The desktop application did not build.' }
     }
     $desktopExe = Join-Path $desktopProject "bin/$DesktopConfiguration/net10.0-windows/FbrInvoicing.Desktop.exe"

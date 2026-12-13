@@ -5,7 +5,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$previous = '1.0.5'
+$previous = '1.0.8'
 $directory = Join-Path $env:RUNNER_TEMP 'fbr installed smoke'
 $previousName = "FBR-Invoicing-Setup-$previous-win-x64.exe"
 $previousUrl = "https://github.com/shahrozimran/Invoicing-system/releases/download/v$previous/$previousName"
@@ -13,7 +13,6 @@ $previousInstaller = Join-Path $ReleaseDirectory $previousName
 $installer = Join-Path $ReleaseDirectory "FBR-Invoicing-Setup-$Version-win-x64.exe"
 $key = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/FBRInvoicing.Windows_is1'
 $exe = Join-Path $directory 'FbrInvoicing.Desktop.exe'
-$api = 'http://127.0.0.1:5075/api/v1'
 
 function Wait-ForSuccessfulProcess($Process, [string]$Name) {
     if (-not $Process.WaitForExit(150000)) { throw "$Name timed out." }
@@ -27,16 +26,9 @@ function Confirm-InstalledVersion([string]$Expected) {
     }
 }
 
-function Confirm-DemoStarts {
-    $demo = Start-Process -FilePath $exe -ArgumentList '--verify-local-demo' -WindowStyle Hidden -PassThru
-    Wait-ForSuccessfulProcess $demo 'The installed demo'
-}
-
-function Get-DemoAuthorization {
-    $login = Invoke-RestMethod "$api/development/sign-in" -Method Post -ContentType 'application/json' -Body (
-        @{ userId = 'DEV-ALPHA'; password = 'InvoiceDemo-26!' } | ConvertTo-Json
-    )
-    return @{ Authorization = "Bearer $($login.accessToken)" }
+function Confirm-CloudStarts([string]$AppPath) {
+    $check = Start-Process -FilePath $AppPath -ArgumentList '--verify-cloud-service' -WindowStyle Hidden -PassThru
+    Wait-ForSuccessfulProcess $check 'The Windows cloud readiness check'
 }
 
 function Find-ReopenedApp([string]$Path) {
@@ -67,7 +59,10 @@ if ($VerifyFirstTimeSetup) {
     if ($registered.DisplayVersion -ne $Version -or $registered.InstallLocation.TrimEnd('\') -ne $defaultDirectory) {
         throw 'First-time setup did not register the new version in the per-user folder.'
     }
-    $fresh = Find-ReopenedApp (Join-Path $defaultDirectory 'FbrInvoicing.Desktop.exe')
+    if (Test-Path -LiteralPath (Join-Path $defaultDirectory 'Demo')) { throw 'The cloud installer bundled a demo backend.' }
+    $freshExe = Join-Path $defaultDirectory 'FbrInvoicing.Desktop.exe'
+    $fresh = Find-ReopenedApp $freshExe
+    Confirm-CloudStarts $freshExe
     if (-not $placeholder.HasExited -or -not $fresh.CloseMainWindow() -or -not $fresh.WaitForExit(15000)) {
         throw 'First-time setup did not complete its restart.'
     }
@@ -91,16 +86,11 @@ $argsForSetup = '/VERYSILENT /SP- /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATI
 $baseline = Start-Process -FilePath $previousInstaller -ArgumentList $argsForSetup -WindowStyle Hidden -PassThru
 Wait-ForSuccessfulProcess $baseline 'The baseline installer'
 Confirm-InstalledVersion $previous
-Confirm-DemoStarts
-
-$sample = [guid]::NewGuid()
-$title = 'Saved before the in-place update'
-Invoke-RestMethod "$api/todo/items/$sample" -Method Put -ContentType 'application/json' -Headers (Get-DemoAuthorization) -Body (
-    @{
-        expectedRevision = [guid]::Empty
-        fields = @{ title = $title; stage = 'inbox'; highPriority = $false; archived = $false }
-    } | ConvertTo-Json -Depth 4
-) | Out-Null
+$legacyDirectory = Join-Path $env:LOCALAPPDATA 'FbrInvoicing/Demo'
+New-Item -ItemType Directory -Path $legacyDirectory -Force | Out-Null
+$legacyMarker = Join-Path $legacyDirectory 'installer-preservation-check.txt'
+$marker = [guid]::NewGuid().ToString()
+Set-Content -LiteralPath $legacyMarker -Value $marker -NoNewline
 
 $placeholder = Start-Process -FilePath 'pwsh' -ArgumentList '-NoProfile -Command Start-Sleep -Seconds 8' -WindowStyle Hidden -PassThru
 $installerLog = Join-Path $ReleaseDirectory 'upgrade.log'
@@ -116,9 +106,6 @@ if (-not $placeholder.HasExited) { throw 'The updater did not wait for the closi
 Confirm-InstalledVersion $Version
 
 $null = Find-ReopenedApp $exe
-Confirm-DemoStarts
-$tasks = Invoke-RestMethod "$api/todo" -Headers (Get-DemoAuthorization)
-if (-not ($tasks.items | Where-Object { $_.id -eq $sample -and $_.fields.title -eq $title })) {
-    throw 'The saved task was missing after updating.'
-}
-Write-Output "Verified an in-place update from $previous to $Version. The app reopened and retained the saved task."
+Confirm-CloudStarts $exe
+if ((Get-Content -LiteralPath $legacyMarker -Raw) -ne $marker) { throw 'The local archive was changed by the installer.' }
+Write-Output "Verified an in-place update from $previous to $Version. The app reopened, connected to the cloud service, and preserved the local archive."

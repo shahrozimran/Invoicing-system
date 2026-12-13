@@ -23,9 +23,7 @@ UninstallDisplayIcon={app}\FbrInvoicing.Desktop.exe
 VersionInfoVersion={#AppVersion}
 
 [Files]
-Source: "{#Payload}\*"; DestDir: "{app}"; Excludes: "\Demo,\Demo\*"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#Payload}\Demo\Api-{#AppVersion}\*"; DestDir: "{app}\Demo\Api-{#AppVersion}"; Flags: onlyifdoesntexist recursesubdirs createallsubdirs
-Source: "{#Payload}\Demo\PostgreSQL-17.12\*"; DestDir: "{app}\Demo\PostgreSQL-17.12"; Flags: onlyifdoesntexist recursesubdirs createallsubdirs
+Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\FBR Invoicing"; Filename: "{app}\FbrInvoicing.Desktop.exe"

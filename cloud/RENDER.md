@@ -1,6 +1,6 @@
 # Render cloud pilot
 
-Render builds the ASP.NET Core API from `cloud/render.Dockerfile`. The Docker build runs on Render. Windows development and the installer continue to use the .NET SDK and native PostgreSQL.
+Render builds the ASP.NET Core API from `cloud/render.Dockerfile`. The Docker build runs on Render. The Windows installer contains the desktop client and the .NET runtime. The client connects to Render over HTTPS.
 
 ## Render service
 
@@ -27,13 +27,8 @@ Configure a fresh Neon PostgreSQL database for the pilot. Enter these values in 
 
 Startup applies database migrations and creates the first platform administrator. Once the sign-in works, remove the bootstrap password from Render. The application keeps the salted password hash in PostgreSQL. It uses separate credentials from the installed Windows demo and rejects a database that contains demo credentials. After restarts, pilot users may need to sign in again.
 
-## Connect a Windows test build
+## Connect the Windows app
 
-Start the Render-pilot desktop build with the Render HTTPS address in `FBR_INVOICING_API_URL`. If the setting is empty, the standard local demo still opens. Use test companies and sample invoices for this pilot.
+The standard Windows build uses the Render HTTPS address automatically. `--verify-cloud-service` checks readiness without signing in or writing any data. Existing local development archives stay on disk and are separate from the cloud database.
 
-```powershell
-$env:FBR_INVOICING_API_URL = 'https://your-service.onrender.com'
-dotnet run --project desktop/FbrInvoicing.Desktop
-```
-
-Sign in as platform administrator, create a test company, and create each test user with their own ID and password. The API reads the account's assigned company at sign-in and on authenticated requests.
+Sign in as platform administrator, create your company, and create each user with their own ID and password. The API reads the account's assigned company at sign-in and on authenticated requests.

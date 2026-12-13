@@ -21,7 +21,7 @@ public partial class MainWindow
 
     private void SetUpUpdates()
     {
-        SignInVersion.Text = $"{(_api.IsHosted ? "Cloud pilot" : "Local demo")} · v{ReleaseClient.CurrentVersion}";
+        SignInVersion.Text = $"{(_api.IsHosted ? "Cloud" : "Local development")} · v{ReleaseClient.CurrentVersion}";
         Loaded += async (_, _) =>
         {
             _updateTimer.Start();
@@ -129,7 +129,7 @@ public partial class MainWindow
                 return;
             }
             if (!AdminDialogs.Confirm(this, $"Set up v{release.Version}",
-                "Set up the Windows installation and reopen it automatically. Your saved local data will be available there.",
+                "Set up the Windows installation and reopen it automatically. Sign in to access your saved records.",
                 "Continue"))
                 return;
         }
@@ -182,7 +182,7 @@ public partial class MainWindow
     private void SwitchToInstallation(WindowsInstallation installation)
     {
         if (!CanRestartForUpdate() || !AdminDialogs.Confirm(this, "Open installed app",
-            $"Version {installation.Version} is already installed. Open it with this PC’s saved data?", "Open app"))
+            $"Version {installation.Version} is already installed. Open it now?", "Open app"))
             return;
         try
         {

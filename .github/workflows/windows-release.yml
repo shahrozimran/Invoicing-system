@@ -34,7 +34,7 @@ jobs:
           $directory = Join-Path $env:RUNNER_TEMP 'fbr-windows-release'
           "RELEASE_DIRECTORY=$directory" >> $env:GITHUB_ENV
           ./desktop/packaging/Build-WindowsRelease.ps1 -Version $env:VERSION -OutputDirectory $directory
-      - name: Verify an in-place update with saved demo data
+      - name: Verify first-time setup and an in-place update against the cloud
         run: ./desktop/packaging/Test-InPlaceUpdate.ps1 -Version $env:VERSION -ReleaseDirectory $env:RELEASE_DIRECTORY -VerifyFirstTimeSetup
       - name: Publish the release
         env:

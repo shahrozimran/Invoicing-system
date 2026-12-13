@@ -39,7 +39,7 @@ public partial class MainWindow : Window
         DraftsGrid.ItemsSource = _drafts;
         AccountStatusButton.IsEnabled = false;
         SetUpUpdates();
-        ConnectionLabel.Text = _api.IsHosted ? "Cloud pilot" : "Local test";
+        ConnectionLabel.Text = _api.IsHosted ? "Cloud service" : "Local development";
         Loaded += (_, _) => UserIdBox.Focus();
         Closed += (_, _) => _api.Dispose();
     }
@@ -61,17 +61,11 @@ public partial class MainWindow : Window
         SetSignInStatus(_api.IsHosted ? "Connecting to the cloud service. It may take a minute to wake up." : "Signing in…");
         try
         {
-            if (!_api.IsHosted)
-                await InstalledDemo.EnsureReadyAsync();
             _session = await _api.SignInAsync(userId, password);
         }
         catch (Exception exception) when (IsConnectionOrApiError(exception))
         {
             SetSignInStatus(Explain(exception), error: true);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception)
-        {
-            SetSignInStatus("Windows could not start the local demo. Check that the installation folder and local app data are accessible.", error: true);
         }
         finally
         {

@@ -9,34 +9,44 @@ namespace FbrInvoicing.Desktop;
 
 internal sealed class InvoicingApi : IDisposable
 {
+    public const string CloudAddress = "https://fbr-invoicing-pilot.onrender.com/";
     private readonly HttpClient _http;
-    public bool IsHosted { get; }
+    public bool IsHosted { get; } = true;
 
     public InvoicingApi()
     {
-        var configured = Environment.GetEnvironmentVariable("FBR_INVOICING_API_URL");
-        var baseAddress = new Uri("http://127.0.0.1:5075/");
-        if (!string.IsNullOrWhiteSpace(configured))
-        {
-            if (!Uri.TryCreate(configured, UriKind.Absolute, out var target) || target.Scheme != Uri.UriSchemeHttps
-                || target.AbsolutePath != "/" || target.UserInfo.Length != 0 || target.Query.Length != 0 || target.Fragment.Length != 0)
-                throw new InvalidDataException("FBR_INVOICING_API_URL must be an HTTPS address without a path or credentials.");
-            IsHosted = true;
-            baseAddress = target;
-        }
-
+#if LOCAL_DEVELOPMENT_CLIENT
+        IsHosted = false;
+#endif
         _http = new(new HttpClientHandler { AllowAutoRedirect = false })
         {
-            BaseAddress = baseAddress,
+            BaseAddress = new Uri(IsHosted ? CloudAddress : "http://127.0.0.1:5075/"),
             Timeout = IsHosted ? TimeSpan.FromSeconds(90) : TimeSpan.FromSeconds(12)
         };
     }
+
+    public async Task VerifyCloudAsync()
+    {
+        if (!IsHosted)
+            throw new InvalidDataException("This is a local development build.");
+        using var response = await _http.GetAsync("health/ready");
+        if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            throw new InvalidDataException("Cloud setup is still in progress. Try again after the database and first administrator are configured.");
+        await EnsureSuccessAsync(response);
+        var health = await response.Content.ReadFromJsonAsync<ServiceHealth>();
+        if (health?.Status != "ready")
+            throw new InvalidDataException("The cloud server did not return a ready status.");
+    }
+
+    private sealed record ServiceHealth(string Status);
 
     private string? _token;
 
     public async Task<Session> SignInAsync(string userId, string password)
     {
         SignOut();
+        if (IsHosted)
+            await VerifyCloudAsync();
         var token = await SendAsync<LoginResponse>(HttpMethod.Post, IsHosted ? "auth/sign-in" : "development/sign-in",
             new { userId, password }, authorize: false);
         if (string.IsNullOrWhiteSpace(token.AccessToken))

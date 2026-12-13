@@ -2,24 +2,13 @@
 
 The local test app uses your User ID and password to open its assigned company.
 
-## Start the local demo
+## Sign in to the cloud service
 
-With the .NET 10 SDK, PowerShell 7.4 or newer, and the native PostgreSQL Windows binaries, run from the repository root:
+The Windows installer connects to the Render invoicing API automatically. Your administrator assigns your company when creating your user ID. Sign in with that user ID and your password to open your company's workspace.
 
-```powershell
-pwsh -File desktop/Start-LocalDemo.ps1
-```
+Invoices, contacts, tasks and attachments are stored through the cloud API. Existing local development archives remain in `%LOCALAPPDATA%\FbrInvoicing\Demo`. The cloud client starts with the records in the connected PostgreSQL database.
 
-The launcher finds the PostgreSQL binaries under `%LOCALAPPDATA%\FbrInvoicing\PostgreSQL\bin` or on your PATH. To use a different installation, pass `-PostgresBin 'C:\Program Files\PostgreSQL\17\bin'`. The demo services listen only on localhost. Test invoice records, PostgreSQL data, and logs stay under `%LOCALAPPDATA%\FbrInvoicing\Demo`. Close the desktop when done. The next launch reuses the local services and data.
-
-| User ID | View |
-| --- | --- |
-| `DEV-ALPHA` | Open Demo Company Alpha. Create, save, edit, and confirm an invoice locally. |
-| `DEV-BETA` | Open Demo Company Beta and see its own draft list. |
-| `DEV-REVIEWER` | Open Demo Company Alpha and review saved drafts. |
-| `DEV-ADMIN` | Create companies and local users, or change account status. |
-
-All four use the local test password `InvoiceDemo-26!`.
+For isolated developer testing, `Start-LocalDemo.ps1` uses an explicitly compiled local development client and the local PostgreSQL service. See the [backend development instructions](../cloud/README.md).
 
 ## Update the Windows app
 
@@ -53,4 +42,4 @@ For a saved contact with an NTN or CNIC, **Tax & FBR** includes registration and
 
 For a test, use quantity 2, unit price 150, discount 25, and sales tax rate 18. The totals should be PKR 275.00 before sales tax and PKR 324.50 including sales tax. The editor displays advance tax separately. This is a test of the calculation using entered values.
 
-The demo uses local sign-in and PostgreSQL. Auto-post, special taxes and accounting preferences are stored for review. There is no scheduler, payment reconciliation, external email delivery, production filing or official invoice numbering. Calculated amounts cover the basic price, discount and sales tax model plus separate advance tax. See the [API setup](../cloud/README.md) for credentials and sandbox limits.
+The desktop client uses cloud sign-in and PostgreSQL. Auto-post, special taxes and accounting preferences are stored for review. There is no scheduler, payment reconciliation, external email delivery, production filing or official invoice numbering. Calculated amounts cover the basic price, discount and sales tax model plus separate advance tax. See the [API setup](../cloud/README.md) for credentials and sandbox limits.

@@ -7,7 +7,7 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        if (!e.Args.Contains("--verify-local-demo", StringComparer.Ordinal))
+        if (!e.Args.Contains("--verify-cloud-service", StringComparer.Ordinal))
         {
             new MainWindow().Show();
             return;
@@ -16,20 +16,8 @@ public partial class App : Application
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         try
         {
-            if (!InstalledDemo.IsInstalled)
-            {
-                Shutdown(2);
-                return;
-            }
-            await InstalledDemo.EnsureReadyAsync();
             using var api = new InvoicingApi();
-            var session = await api.SignInAsync("DEV-ALPHA", "InvoiceDemo-26!");
-            if (session.Company is null)
-            {
-                Shutdown(3);
-                return;
-            }
-            await api.GetTodoAsync();
+            await api.VerifyCloudAsync();
             Shutdown(0);
         }
         catch (Exception error) when (FbrInvoicing.Desktop.MainWindow.IsConnectionOrApiError(error)
