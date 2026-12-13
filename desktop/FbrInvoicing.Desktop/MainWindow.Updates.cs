@@ -21,7 +21,7 @@ public partial class MainWindow
 
     private void SetUpUpdates()
     {
-        SignInVersion.Text = $"Local demo · v{ReleaseClient.CurrentVersion}";
+        SignInVersion.Text = $"{(_api.IsHosted ? "Cloud pilot" : "Local demo")} · v{ReleaseClient.CurrentVersion}";
         Loaded += async (_, _) =>
         {
             _updateTimer.Start();

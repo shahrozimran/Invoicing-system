@@ -29,6 +29,9 @@ internal sealed class Account
     public required AccountRole Role { get; init; }
     public Guid? EntraObjectId { get; init; }
     public string? DevelopmentPasswordHash { get; set; }
+    public string? HostedPasswordHash { get; set; }
+    public int HostedPasswordFailures { get; set; }
+    public DateTimeOffset? HostedLockedUntil { get; set; }
     public bool IsEnabled { get; set; } = true;
 }
 

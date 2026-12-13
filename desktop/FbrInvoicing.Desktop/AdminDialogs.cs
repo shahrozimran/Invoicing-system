@@ -47,7 +47,7 @@ internal static class AdminDialogs
         };
         AddField(panel, owner, "Role", role);
         var password = new PasswordBox { Style = (Style)owner.FindResource("PasswordInput"), MaxLength = 128 };
-        AddField(panel, owner, "Local test password", password);
+        AddField(panel, owner, "Password (12+ characters)", password);
         AccountForm? result = null;
         AddActions(panel, owner, dialog, "Create user", () =>
         {

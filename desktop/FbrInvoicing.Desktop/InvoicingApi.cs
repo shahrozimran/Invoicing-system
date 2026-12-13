@@ -9,17 +9,35 @@ namespace FbrInvoicing.Desktop;
 
 internal sealed class InvoicingApi : IDisposable
 {
-    private readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false })
+    private readonly HttpClient _http;
+    public bool IsHosted { get; }
+
+    public InvoicingApi()
     {
-        BaseAddress = new Uri("http://127.0.0.1:5075/"),
-        Timeout = TimeSpan.FromSeconds(12)
-    };
+        var configured = Environment.GetEnvironmentVariable("FBR_INVOICING_API_URL");
+        var baseAddress = new Uri("http://127.0.0.1:5075/");
+        if (!string.IsNullOrWhiteSpace(configured))
+        {
+            if (!Uri.TryCreate(configured, UriKind.Absolute, out var target) || target.Scheme != Uri.UriSchemeHttps
+                || target.AbsolutePath != "/" || target.UserInfo.Length != 0 || target.Query.Length != 0 || target.Fragment.Length != 0)
+                throw new InvalidDataException("FBR_INVOICING_API_URL must be an HTTPS address without a path or credentials.");
+            IsHosted = true;
+            baseAddress = target;
+        }
+
+        _http = new(new HttpClientHandler { AllowAutoRedirect = false })
+        {
+            BaseAddress = baseAddress,
+            Timeout = IsHosted ? TimeSpan.FromSeconds(90) : TimeSpan.FromSeconds(12)
+        };
+    }
+
     private string? _token;
 
     public async Task<Session> SignInAsync(string userId, string password)
     {
         SignOut();
-        var token = await SendAsync<LoginResponse>(HttpMethod.Post, "development/sign-in",
+        var token = await SendAsync<LoginResponse>(HttpMethod.Post, IsHosted ? "auth/sign-in" : "development/sign-in",
             new { userId, password }, authorize: false);
         if (string.IsNullOrWhiteSpace(token.AccessToken))
             throw new InvalidDataException("The server did not return a sign-in token.");
@@ -141,7 +159,7 @@ internal sealed class InvoicingApi : IDisposable
 
     public Task<Session> CreateAccountAsync(Guid companyId, string userId, string displayName, string role, string password) =>
         SendAsync<Session>(HttpMethod.Post, "admin/accounts",
-            new { companyId, userId, displayName, role, developmentPassword = password });
+            new { companyId, userId, displayName, role, password = IsHosted ? password : null, developmentPassword = IsHosted ? null : password });
 
     public Task<Session> SetAccountStatusAsync(Guid id, bool isEnabled) =>
         SendAsync<Session>(HttpMethod.Patch, $"admin/accounts/{id}/status", new { isEnabled });

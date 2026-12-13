@@ -39,6 +39,7 @@ public partial class MainWindow : Window
         DraftsGrid.ItemsSource = _drafts;
         AccountStatusButton.IsEnabled = false;
         SetUpUpdates();
+        ConnectionLabel.Text = _api.IsHosted ? "Cloud pilot" : "Local test";
         Loaded += (_, _) => UserIdBox.Focus();
         Closed += (_, _) => _api.Dispose();
     }
@@ -57,10 +58,11 @@ public partial class MainWindow : Window
 
         _busy = true;
         SignInView.IsEnabled = false;
-        SetSignInStatus("Signing in…");
+        SetSignInStatus(_api.IsHosted ? "Connecting to the cloud service. It may take a minute to wake up." : "Signing in…");
         try
         {
-            await InstalledDemo.EnsureReadyAsync();
+            if (!_api.IsHosted)
+                await InstalledDemo.EnsureReadyAsync();
             _session = await _api.SignInAsync(userId, password);
         }
         catch (Exception exception) when (IsConnectionOrApiError(exception))
@@ -760,7 +762,7 @@ public partial class MainWindow : Window
     {
         ApiException api => api.Message,
         InvalidDataException invalid => invalid.Message,
-        HttpRequestException => "The local server is unreachable. Check that the demo backend is running.",
+        HttpRequestException => "The invoicing server is unreachable. Check the connection and try again.",
         TaskCanceledException => "The server took too long to respond. Check the saved draft or retry.",
         _ => "The server returned an unexpected response."
     };

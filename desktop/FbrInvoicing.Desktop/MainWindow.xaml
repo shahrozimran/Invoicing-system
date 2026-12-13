@@ -236,7 +236,7 @@
                                 Padding="9,5" VerticalAlignment="Center" Margin="12,0,0,0">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="6" Height="6" Fill="#537961" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                <TextBlock Text="Local test" Foreground="{StaticResource Teal}" FontSize="12" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="ConnectionLabel" Text="Local test" Foreground="{StaticResource Teal}" FontSize="12" FontWeight="SemiBold"/>
                             </StackPanel>
                         </Border>
                         <Button x:Name="WorkspaceUpdateButton" DockPanel.Dock="Right" Content="Check for updates" Style="{StaticResource Secondary}"

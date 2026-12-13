@@ -37,7 +37,7 @@ internal sealed class AccountFilter(InvoicingDb db) : IEndpointFilter
         var http = invocation.HttpContext;
         var principal = http.User;
         var accounts = db.Accounts.AsNoTracking().Include(x => x.Company).Where(x => x.IsEnabled);
-        var local = principal.Identity?.AuthenticationType == IdentityConfiguration.DevelopmentScheme;
+        var local = principal.Identity?.AuthenticationType is IdentityConfiguration.DevelopmentScheme or HostedPilot.Scheme;
         var claim = local ? IdentityConfiguration.DevelopmentAccountClaim : "oid";
         if (!Guid.TryParse(principal.FindFirst(claim)?.Value, out var subject))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -156,14 +156,14 @@ internal static partial class AccountEndpoints
         return Results.SignIn(new ClaimsPrincipal(identity), authenticationScheme: IdentityConfiguration.DevelopmentScheme);
     }
 
-    public static void MapAccountAdministration(this RouteGroupBuilder api, bool developmentLogin)
+    public static void MapAccountAdministration(this RouteGroupBuilder api, bool developmentLogin, bool hostedPilot)
     {
         api.MapGet("/admin/companies", ListCompanies);
         api.MapPost("/admin/companies", CreateCompany);
         api.MapGet("/admin/accounts", ListAccounts);
         api.MapPost("/admin/accounts", (
             CreateAccountRequest input, HttpContext http, InvoicingDb db, IPasswordHasher<Account> hasher, CancellationToken ct) =>
-            CreateAccount(input, http, db, hasher, developmentLogin, ct));
+            CreateAccount(input, http, db, hasher, developmentLogin, hostedPilot, ct));
         api.MapPatch("/admin/accounts/{id:guid}/status", SetAccountStatus);
     }
 
@@ -215,7 +215,7 @@ internal static partial class AccountEndpoints
 
     private static async Task<IResult> CreateAccount(
         CreateAccountRequest input, HttpContext http, InvoicingDb db, IPasswordHasher<Account> hasher,
-        bool developmentLogin, CancellationToken ct)
+        bool developmentLogin, bool hostedPilot, CancellationToken ct)
     {
         var administrator = http.GetAccount();
         var companyId = administrator.Role == AccountRole.CompanyAdministrator ? administrator.CompanyId : input.CompanyId;
@@ -228,7 +228,8 @@ internal static partial class AccountEndpoints
             || companyId is null || input.Role is null or AccountRole.PlatformAdministrator
             || input.EntraObjectId == Guid.Empty
             || (input.DevelopmentPassword is not null && (!developmentLogin || input.DevelopmentPassword.Length is < 12 or > 128))
-            || (input.EntraObjectId is null && input.DevelopmentPassword is null))
+            || (hostedPilot ? input.EntraObjectId is not null || input.Password is not { Length: >= 12 and <= 128 }
+                : input.Password is not null || (input.EntraObjectId is null && input.DevelopmentPassword is null)))
         {
             return Results.BadRequest(new { error = "Provide a user ID, display name, company role and valid sign-in identity." });
         }
@@ -248,6 +249,8 @@ internal static partial class AccountEndpoints
         };
         if (input.DevelopmentPassword is { } demoPassword)
             account.DevelopmentPasswordHash = hasher.HashPassword(account, demoPassword);
+        if (input.Password is { } password)
+            account.HostedPasswordHash = hasher.HashPassword(account, password);
 
         db.Accounts.Add(account);
         try
@@ -302,6 +305,6 @@ internal static partial class AccountEndpoints
     internal sealed record SignInRequest(string? UserId, string? Password);
     private sealed record CreateCompanyRequest(string? Code, string? Name);
     private sealed record CreateAccountRequest(
-        Guid? CompanyId, string? UserId, string? DisplayName, AccountRole? Role, Guid? EntraObjectId, string? DevelopmentPassword);
+        Guid? CompanyId, string? UserId, string? DisplayName, AccountRole? Role, Guid? EntraObjectId, string? DevelopmentPassword, string? Password);
     private sealed record AccountStatusRequest(bool? IsEnabled);
 }

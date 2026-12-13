@@ -42,6 +42,15 @@ namespace FbrInvoicing.Api.Migrations
                     b.Property<Guid?>("EntraObjectId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTimeOffset?>("HostedLockedUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("HostedPasswordFailures")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("HostedPasswordHash")
+                        .HasColumnType("text");
+
                     b.Property<bool>("IsEnabled")
                         .HasColumnType("boolean");
 

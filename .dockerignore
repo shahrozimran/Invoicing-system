@@ -1,0 +1,12 @@
+**
+!cloud/
+!cloud/render.Dockerfile
+!cloud/FbrInvoicing.Api/
+!cloud/FbrInvoicing.Api/**
+!shared/
+!shared/**
+**/bin
+**/obj
+**/.env*
+**/appsettings.Local.json
+**/appsettings.Development.json
