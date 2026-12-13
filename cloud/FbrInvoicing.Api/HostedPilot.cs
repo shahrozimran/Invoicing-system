@@ -62,10 +62,21 @@ internal static class HostedPilot
         if (await db.Accounts.AnyAsync(x => x.DevelopmentPasswordHash != null))
             throw new InvalidOperationException("Configure a separate PostgreSQL database for the hosted pilot.");
 
+        if (await db.Accounts.AnyAsync(x => x.Role == AccountRole.PlatformAdministrator && x.HostedPasswordHash != null))
+            return;
+
         var userId = AccountEndpoints.NormalizeIdentifier(configuration["HostedPilot:BootstrapUserId"], 48);
         var password = configuration["HostedPilot:BootstrapPassword"];
-        if (userId is null || password is not { Length: >= 20 and <= 128 })
+        if (userId is null)
+        {
+            logger.LogWarning("Initial administrator setup needs a valid HostedPilot__BootstrapUserId.");
             return;
+        }
+        if (password is not { Length: >= 20 and <= 128 })
+        {
+            logger.LogWarning("Initial administrator setup needs HostedPilot__BootstrapPassword to contain 20 to 128 characters.");
+            return;
+        }
 
         await using var transaction = await db.Database.BeginTransactionAsync();
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(234875601)");
@@ -78,6 +89,7 @@ internal static class HostedPilot
         db.Accounts.Add(account);
         await db.SaveChangesAsync();
         await transaction.CommitAsync();
+        logger.LogInformation("Created the initial hosted platform administrator.");
     }
 
     public static async Task<IResult> SignIn(AccountEndpoints.SignInRequest input, InvoicingDb db,
