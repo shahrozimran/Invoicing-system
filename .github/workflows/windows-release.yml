@@ -34,16 +34,8 @@ jobs:
           $directory = Join-Path $env:RUNNER_TEMP 'fbr-windows-release'
           "RELEASE_DIRECTORY=$directory" >> $env:GITHUB_ENV
           ./desktop/packaging/Build-WindowsRelease.ps1 -Version $env:VERSION -OutputDirectory $directory
-      - name: Install and verify the local demo
-        run: |
-          $setup = Join-Path $env:RELEASE_DIRECTORY "FBR-Invoicing-Setup-$env:VERSION-win-x64.exe"
-          $install = Join-Path $env:RUNNER_TEMP 'fbr-installed-smoke'
-          $setupProcess = Start-Process -FilePath $setup -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="{0}"' -f $install) -WindowStyle Hidden -Wait -PassThru
-          if ($setupProcess.ExitCode -ne 0) { throw "Installer failed with exit code $($setupProcess.ExitCode)." }
-          $exe = Join-Path $install 'FbrInvoicing.Desktop.exe'
-          $demo = Start-Process -FilePath $exe -ArgumentList '--verify-local-demo' -WindowStyle Hidden -PassThru
-          if (-not $demo.WaitForExit(150000)) { throw 'The packaged demo did not start in time.' }
-          if ($demo.ExitCode -ne 0) { throw "Packaged demo failed with exit code $($demo.ExitCode)." }
+      - name: Verify an in-place update with saved demo data
+        run: ./desktop/packaging/Test-InPlaceUpdate.ps1 -Version $env:VERSION -ReleaseDirectory $env:RELEASE_DIRECTORY
       - name: Publish the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

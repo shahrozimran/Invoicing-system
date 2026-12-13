@@ -12,7 +12,9 @@ The installer includes the .NET desktop runtime, local API, and PostgreSQL binar
 
 ## Updates
 
-The app checks GitHub Releases when opened and periodically while it is running. **Check for updates** also runs a manual check. When a newer Windows installer is available, the update button offers to download it. Save your work and close the app before running the installer.
+The app checks GitHub Releases at startup and periodically while it is running. Select **Check for updates** to check manually. On an installed copy, **Install update** verifies the release checksum, upgrades the same installation, and reopens the app. Save open drafts before updating. Your saved demo database stays in its existing location.
+
+If you are on v1.0.5 or earlier, run the current setup once using the existing installation folder. Portable copies can also use that setup to enable in-app updates.
 
 Every successful release workflow from a push to `main` publishes a version in the form `1.0.<run number>`. The workflow builds the installer, tests an installed copy against its bundled backend, and publishes the installer with its SHA-256 checksum.
 
