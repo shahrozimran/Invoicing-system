@@ -16,6 +16,7 @@ public partial class MainWindow
     private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromMinutes(30) };
     private AppRelease? _availableUpdate;
     private bool _checkingForUpdate;
+    private bool _showUpdateResult;
     private bool _installingUpdate;
 
     private void SetUpUpdates()
@@ -40,20 +41,26 @@ public partial class MainWindow
     {
         if (_installingUpdate)
             return;
-        if (_availableUpdate is { } available)
-            OfferUpdate(available);
-        else
+        if (_checkingForUpdate || _availableUpdate is null)
             await CheckUpdatesAsync(showResult: true);
+        else
+            InstallUpdate(_availableUpdate);
     }
 
     private async Task CheckUpdatesAsync(bool showResult)
     {
-        if (_checkingForUpdate || _installingUpdate)
+        if (_installingUpdate)
+            return;
+        if (showResult)
+        {
+            _showUpdateResult = true;
+            SetUpdateButtons("Checking…", enabled: false);
+        }
+        if (_checkingForUpdate)
             return;
         _checkingForUpdate = true;
-        if (showResult)
-            SetUpdateButtons("Checking…", enabled: false);
         var cancellationToken = _updateCancellation.Token;
+        bool showOutcome;
         try
         {
             _availableUpdate = await _releases.CheckAsync(ReleaseClient.CurrentVersion, cancellationToken);
@@ -64,7 +71,7 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException or JsonException)
         {
-            if (showResult && !cancellationToken.IsCancellationRequested)
+            if (_showUpdateResult && !cancellationToken.IsCancellationRequested)
                 MessageBox.Show(this, "Could not check GitHub for updates. Try again when you’re online.", "Updates",
                     MessageBoxButton.OK, MessageBoxImage.Information);
             return;
@@ -72,16 +79,21 @@ public partial class MainWindow
         finally
         {
             _checkingForUpdate = false;
+            showOutcome = _showUpdateResult;
+            _showUpdateResult = false;
             if (!cancellationToken.IsCancellationRequested)
                 SetUpdateButtons(_availableUpdate is { } update ? $"Update available · v{update.Version}" : "Check for updates", enabled: true);
         }
-        if (!showResult || cancellationToken.IsCancellationRequested)
+        if (!showOutcome || cancellationToken.IsCancellationRequested)
             return;
         if (_availableUpdate is { } release)
-            OfferUpdate(release);
+            InstallUpdate(release);
+        else if (WindowsUpdate.FindInstallation() is { Version: { } version } installed
+            && version >= ReleaseClient.CurrentVersion && !WindowsUpdate.IsRunningFrom(installed.Directory)
+            && File.Exists(installed.Executable))
+            SwitchToInstallation(installed);
         else
-            MessageBox.Show(this, $"You’re up to date with version {ReleaseClient.CurrentVersion}.", "Updates",
-                MessageBoxButton.OK, MessageBoxImage.Information);
+            ShowUpdateMessage($"You’re up to date with version {ReleaseClient.CurrentVersion}.");
     }
 
     private void SetUpdateButtons(string label, bool enabled)
@@ -92,31 +104,49 @@ public partial class MainWindow
         SignInUpdateButton.Style = WorkspaceUpdateButton.Style = style;
     }
 
-    private void OfferUpdate(AppRelease release)
+    private bool CanRestartForUpdate()
     {
         if (_installingUpdate)
-            return;
-        if (_dirty || _busy)
-        {
-            ShowUpdateMessage("Save your draft and finish any work in progress before installing the update.");
-            return;
-        }
+            return false;
+        if (!_dirty && !_busy)
+            return true;
+        ShowUpdateMessage("Save your draft and finish any work in progress before updating.");
+        return false;
+    }
 
-        var directory = WindowsUpdate.GetInstalledDirectory();
-        if (directory is null)
+    private void InstallUpdate(AppRelease release)
+    {
+        if (!CanRestartForUpdate())
+            return;
+
+        var installation = WindowsUpdate.FindInstallation();
+        if (installation is null)
         {
-            OfferInstallerForPortableCopy(release);
-            return;
+            // Older release installers do not implement the first-time in-app setup command.
+            if (release.Version < new Version(1, 0, 8))
+            {
+                ShowUpdateMessage("First-time in-app setup requires version 1.0.8 or later.");
+                return;
+            }
+            if (!AdminDialogs.Confirm(this, $"Set up v{release.Version}",
+                "Set up the Windows installation and reopen it automatically. Your saved local data will be available there.",
+                "Continue"))
+                return;
         }
-        if (WindowsUpdate.HasAnotherInstance(directory))
+        else
         {
-            ShowUpdateMessage("Close the other FBR Invoicing windows before installing the update.");
-            return;
+            if (WindowsUpdate.HasAnotherInstance(installation.Directory))
+            {
+                ShowUpdateMessage("Close the other FBR Invoicing windows in the Windows installation, then retry.");
+                return;
+            }
+            if (!WindowsUpdate.IsRunningFrom(installation.Directory) && installation.Version >= release.Version
+                && File.Exists(installation.Executable))
+            {
+                SwitchToInstallation(installation);
+                return;
+            }
         }
-        if (!AdminDialogs.Confirm(this, $"Update to v{release.Version}",
-            "FBR Invoicing will update this installation and reopen. Your saved invoices, tasks, and files will be kept.",
-            "Install update"))
-            return;
 
         _installingUpdate = true;
         string? installer = null;
@@ -126,12 +156,12 @@ public partial class MainWindow
             installer = DownloadWithProgress(release);
             if (installer is null)
                 return;
-            if (WindowsUpdate.HasAnotherInstance(directory))
+            if (installation is not null && WindowsUpdate.HasAnotherInstance(installation.Directory))
             {
                 ShowUpdateMessage("Close the other FBR Invoicing windows and try again.");
                 return;
             }
-            using var process = Process.Start(WindowsUpdate.CreateInstallCommand(installer, directory, Environment.ProcessId));
+            using var process = Process.Start(WindowsUpdate.CreateInstallCommand(installer, installation, Environment.ProcessId));
             if (process is null)
                 throw new InvalidOperationException("Windows could not start the update.");
             handedOff = true;
@@ -139,7 +169,7 @@ public partial class MainWindow
         }
         catch (Exception error) when (error is Win32Exception or InvalidOperationException)
         {
-            ShowUpdateMessage("Windows could not start the update. The installed version is still available.");
+            ShowUpdateMessage("Windows could not start the update. Try again when you’re ready.");
         }
         finally
         {
@@ -149,10 +179,36 @@ public partial class MainWindow
         }
     }
 
+    private void SwitchToInstallation(WindowsInstallation installation)
+    {
+        if (!CanRestartForUpdate() || !AdminDialogs.Confirm(this, "Open installed app",
+            $"Version {installation.Version} is already installed. Open it with this PC’s saved data?", "Open app"))
+            return;
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(installation.Executable)
+            {
+                WorkingDirectory = installation.Directory,
+                UseShellExecute = true
+            });
+            if (process is not null)
+                Close();
+        }
+        catch (Win32Exception)
+        {
+            ShowUpdateMessage("Windows could not open the installed app.");
+        }
+    }
+
     private string? DownloadWithProgress(AppRelease release)
     {
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_updateCancellation.Token);
-        var (dialog, panel) = AdminDialogs.CreateDialog(this, $"Downloading v{release.Version}");
+        var (dialog, panel) = AdminDialogs.CreateDialog(this, $"Updating to v{release.Version}");
+        panel.Children.Add(new TextBlock
+        {
+            Text = "FBR Invoicing will reopen when the update is ready.",
+            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 16)
+        });
         var status = new TextBlock { Text = "Connecting to GitHub…", Margin = new Thickness(0, 0, 0, 10) };
         var bar = new ProgressBar { Minimum = 0, Maximum = 100, IsIndeterminate = true, Height = 8 };
         var cancel = new Button { Content = "Cancel", Style = (Style)FindResource("Secondary"),
@@ -208,22 +264,6 @@ public partial class MainWindow
         if (errorMessage is not null)
             ShowUpdateMessage(errorMessage);
         return installer;
-    }
-
-    private void OfferInstallerForPortableCopy(AppRelease release)
-    {
-        if (!AdminDialogs.Confirm(this, $"Version {release.Version} available",
-            "This copy is running from a folder outside the Windows installation. Run the installer once to enable in-app updates.",
-            "Download installer"))
-            return;
-        try
-        {
-            using var browser = Process.Start(new ProcessStartInfo(release.DownloadUrl.AbsoluteUri) { UseShellExecute = true });
-        }
-        catch (Win32Exception)
-        {
-            ShowUpdateMessage("Windows could not open the download in your browser.");
-        }
     }
 
     private void ShowUpdateMessage(string message) =>

@@ -21,6 +21,12 @@ The launcher finds the PostgreSQL binaries under `%LOCALAPPDATA%\FbrInvoicing\Po
 
 All four use the local test password `InvoiceDemo-26!`.
 
+## Update the Windows app
+
+Click **Check for updates**. When a new version is available, the app shows download and verification progress. Setup updates the existing Windows installation and reopens it. Save any open draft and close other windows running from the installation first.
+
+If you are using a folder copy, the updater uses the registered Windows installation when available. First-time in-app setup installs to the standard per-user location and asks once before starting. Saved demo data stays in the shared local data directory.
+
 ## Organize tasks and navigate
 
 Open **To-do** in the sidebar, then choose **Board**, **List**, or **Activity**. Create a task with a title, board column, due date, priority, tags, and notes. **Add column** adds a custom column to your board. Move a task with its column field or drag its card on the Board.

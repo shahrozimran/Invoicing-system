@@ -109,10 +109,18 @@ internal static class ContactPicker
                 return;
             busy = true;
             panel.IsEnabled = false;
+            dialog.Cursor = Cursors.Wait;
+            dialog.ForceCursor = true;
             error.Text = "";
             try { await action(); }
             catch (Exception exception) when (MainWindow.IsConnectionOrApiError(exception)) { error.Text = MainWindow.Explain(exception); }
-            finally { busy = false; panel.IsEnabled = true; }
+            finally
+            {
+                busy = false;
+                panel.IsEnabled = true;
+                dialog.ForceCursor = false;
+                dialog.ClearValue(FrameworkElement.CursorProperty);
+            }
             if (selected is not null)
                 dialog.DialogResult = true;
         }

@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)][string]$Version,
-    [Parameter(Mandatory)][string]$ReleaseDirectory
+    [Parameter(Mandatory)][string]$ReleaseDirectory,
+    [switch]$VerifyFirstTimeSetup
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,6 +37,44 @@ function Get-DemoAuthorization {
         @{ userId = 'DEV-ALPHA'; password = 'InvoiceDemo-26!' } | ConvertTo-Json
     )
     return @{ Authorization = "Bearer $($login.accessToken)" }
+}
+
+function Find-ReopenedApp([string]$Path) {
+    for ($attempt = 0; $attempt -lt 45; $attempt++) {
+        $app = Get-Process FbrInvoicing.Desktop -ErrorAction SilentlyContinue | Where-Object Path -EQ $Path | Select-Object -First 1
+        if ($app -and $app.MainWindowHandle -ne [IntPtr]::Zero) { return $app }
+        Start-Sleep -Milliseconds 300
+    }
+    throw 'Setup did not reopen FBR Invoicing.'
+}
+
+if ($VerifyFirstTimeSetup) {
+    $defaultDirectory = Join-Path $env:LOCALAPPDATA 'Programs/FBR Invoicing'
+    if ((Test-Path -LiteralPath $key) -or (Test-Path -LiteralPath $defaultDirectory)) {
+        throw 'The first-time setup test requires a fresh Windows runner.'
+    }
+    $bootstrapLog = Join-Path $ReleaseDirectory 'first-time.log'
+    $placeholder = Start-Process -FilePath 'pwsh' -ArgumentList '-NoProfile -Command Start-Sleep -Seconds 5' -WindowStyle Hidden -PassThru
+    $bootstrapArgs = '/VERYSILENT /SP- /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /FBRBootstrap=1 /FBRWaitForPid={0} /LOG="{1}"' -f $placeholder.Id, $bootstrapLog
+    $bootstrap = Start-Process -FilePath $installer -ArgumentList $bootstrapArgs -WindowStyle Hidden -PassThru
+    try {
+        Wait-ForSuccessfulProcess $bootstrap 'The first-time setup'
+    } catch {
+        if (Test-Path -LiteralPath $bootstrapLog) { Get-Content -LiteralPath $bootstrapLog -Tail 40 }
+        throw
+    }
+    $registered = Get-ItemProperty -LiteralPath $key
+    if ($registered.DisplayVersion -ne $Version -or $registered.InstallLocation.TrimEnd('\') -ne $defaultDirectory) {
+        throw 'First-time setup did not register the new version in the per-user folder.'
+    }
+    $fresh = Find-ReopenedApp (Join-Path $defaultDirectory 'FbrInvoicing.Desktop.exe')
+    if (-not $placeholder.HasExited -or -not $fresh.CloseMainWindow() -or -not $fresh.WaitForExit(15000)) {
+        throw 'First-time setup did not complete its restart.'
+    }
+    $uninstall = Start-Process -FilePath (Join-Path $defaultDirectory 'unins000.exe') -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -WindowStyle Hidden -PassThru
+    Wait-ForSuccessfulProcess $uninstall 'The test installation cleanup'
+    if (Test-Path -LiteralPath $key) { throw 'The first-time test registration was not cleaned up.' }
+    Write-Output "Verified first-time in-app setup and restart for $Version."
 }
 
 $publishedChecksum = Invoke-RestMethod "$previousUrl.sha256" -TimeoutSec 30
@@ -76,12 +115,7 @@ try {
 if (-not $placeholder.HasExited) { throw 'The updater did not wait for the closing application.' }
 Confirm-InstalledVersion $Version
 
-$reopened = $null
-for ($attempt = 0; $attempt -lt 30 -and -not $reopened; $attempt++) {
-    $reopened = Get-Process FbrInvoicing.Desktop -ErrorAction SilentlyContinue | Where-Object Path -EQ $exe | Select-Object -First 1
-    if (-not $reopened) { Start-Sleep -Milliseconds 300 }
-}
-if (-not $reopened) { throw 'The in-place updater did not reopen FBR Invoicing.' }
+$null = Find-ReopenedApp $exe
 Confirm-DemoStarts
 $tasks = Invoke-RestMethod "$api/todo" -Headers (Get-DemoAuthorization)
 if (-not ($tasks.items | Where-Object { $_.id -eq $sample -and $_.fields.title -eq $title })) {

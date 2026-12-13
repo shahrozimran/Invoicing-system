@@ -32,7 +32,7 @@ Name: "{group}\FBR Invoicing"; Filename: "{app}\FbrInvoicing.Desktop.exe"
 
 [Run]
 Filename: "{app}\FbrInvoicing.Desktop.exe"; Description: "Open FBR Invoicing"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\FbrInvoicing.Desktop.exe"; Flags: nowait runasoriginaluser; Check: InPlaceUpdateRequested
+Filename: "{app}\FbrInvoicing.Desktop.exe"; Flags: nowait runasoriginaluser; Check: AutomaticSetupRequested
 
 [Code]
 function OpenUpdateProcess(Access: LongWord; InheritHandle: Boolean; ProcessId: LongWord): LongWord;
@@ -49,6 +49,16 @@ begin
   Result := ExpandConstant('{param:FBRUpdate|0}') = '1';
 end;
 
+function BootstrapRequested(): Boolean;
+begin
+  Result := ExpandConstant('{param:FBRBootstrap|0}') = '1';
+end;
+
+function AutomaticSetupRequested(): Boolean;
+begin
+  Result := InPlaceUpdateRequested() or BootstrapRequested();
+end;
+
 function InitializeSetup(): Boolean;
 var
   InstalledDir: String;
@@ -56,13 +66,25 @@ var
   AppPid: Integer;
   AppHandle: LongWord;
 begin
-  Result := not InPlaceUpdateRequested();
+  Result := not AutomaticSetupRequested();
   if Result then
     exit;
 
-  RequestedDir := ExpandConstant('{param:DIR|}');
   AppPid := StrToIntDef(ExpandConstant('{param:FBRWaitForPid|0}'), 0);
-  if (AppPid <= 0) or (RequestedDir = '') or
+  if AppPid <= 0 then
+    exit;
+
+  RequestedDir := ExpandConstant('{param:DIR|}');
+  if BootstrapRequested() then
+  begin
+    if InPlaceUpdateRequested() or (RequestedDir <> '') or
+       RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\FBRInvoicing.Windows_is1') then
+    begin
+      Log('First-time setup requires the default folder and no existing registered installation.');
+      exit;
+    end;
+  end
+  else if (RequestedDir = '') or
      not RegQueryStringValue(HKCU,
        'Software\Microsoft\Windows\CurrentVersion\Uninstall\FBRInvoicing.Windows_is1',
        'InstallLocation', InstalledDir) or

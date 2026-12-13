@@ -17,16 +17,19 @@ internal static class WindowsUpdate
         Timeout = TimeSpan.FromSeconds(30)
     };
 
-    public static string? GetInstalledDirectory()
+    public static WindowsInstallation? FindInstallation()
     {
         using var key = Registry.CurrentUser.OpenSubKey(UninstallKey);
         if (key?.GetValue("InstallLocation") is not string path || !Path.IsPathFullyQualified(path))
             return null;
 
-        var installed = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        var running = Path.TrimEndingDirectorySeparator(Path.GetFullPath(AppContext.BaseDirectory));
-        return string.Equals(installed, running, StringComparison.OrdinalIgnoreCase) ? installed : null;
+        var directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        Version.TryParse(key.GetValue("DisplayVersion") as string, out var version);
+        return new WindowsInstallation(directory, version);
     }
+
+    public static bool IsRunningFrom(string directory) =>
+        string.Equals(directory, Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase);
 
     public static bool HasAnotherInstance(string directory)
     {
@@ -87,13 +90,20 @@ internal static class WindowsUpdate
         }
     }
 
-    public static ProcessStartInfo CreateInstallCommand(string installer, string directory, int closingProcessId)
+    public static ProcessStartInfo CreateInstallCommand(string installer, WindowsInstallation? installation, int closingProcessId)
     {
-        return new ProcessStartInfo(installer)
+        var start = new ProcessStartInfo(installer) { UseShellExecute = true };
+        foreach (var argument in new[] { "/SILENT", "/SP-", "/NORESTART", "/NOCLOSEAPPLICATIONS", "/LOG" })
+            start.ArgumentList.Add(argument);
+        start.ArgumentList.Add($"/FBRWaitForPid={closingProcessId}");
+        if (installation is null)
+            start.ArgumentList.Add("/FBRBootstrap=1");
+        else
         {
-            UseShellExecute = true,
-            Arguments = $"/SILENT /SP- /NORESTART /NOCLOSEAPPLICATIONS /LOG /DIR=\"{directory}\" /FBRUpdate=1 /FBRWaitForPid={closingProcessId}"
-        };
+            start.ArgumentList.Add("/DIR=" + installation.Directory);
+            start.ArgumentList.Add("/FBRUpdate=1");
+        }
+        return start;
     }
 
     internal static bool IsSafeRedirect(Uri address) =>
@@ -182,4 +192,9 @@ internal static class WindowsUpdate
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
     }
+}
+
+internal sealed record WindowsInstallation(string Directory, Version? Version)
+{
+    public string Executable => Path.Combine(Directory, "FbrInvoicing.Desktop.exe");
 }

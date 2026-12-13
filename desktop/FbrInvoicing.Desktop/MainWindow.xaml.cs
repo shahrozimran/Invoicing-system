@@ -716,7 +716,8 @@ public partial class MainWindow : Window
         if (_busy)
             return;
         _busy = true;
-        Mouse.OverrideCursor = Cursors.Wait;
+        Cursor = Cursors.Wait;
+        ForceCursor = true;
         WorkArea.IsEnabled = SignOutButton.IsEnabled = NavigationPanel.IsEnabled = false;
         ClearMessage();
         try
@@ -730,7 +731,8 @@ public partial class MainWindow : Window
         finally
         {
             _busy = false;
-            Mouse.OverrideCursor = null;
+            ForceCursor = false;
+            ClearValue(CursorProperty);
             WorkArea.IsEnabled = SignOutButton.IsEnabled = NavigationPanel.IsEnabled = true;
         }
     }
