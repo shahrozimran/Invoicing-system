@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private Guid? _revision;
     private bool _attemptedCreate;
     private bool _writingFields;
+    private Guid? _buyerContactId;
     private bool _dirty;
     private bool _busy;
     private int _nextOffset;
@@ -31,7 +32,9 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializeInvoicing();
         TodoPane.Connect(_api, RunAsync, message => ShowMessage(message));
+        ContactsPane.Connect(_api, RunAsync, message => ShowMessage(message));
         ModulePane.Connect(_api, RunAsync);
         DraftsGrid.ItemsSource = _drafts;
         AccountStatusButton.IsEnabled = false;
@@ -96,6 +99,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            SetRegister("invoices");
             ShowPanel(DraftListView);
             await RunAsync(() => ReadDraftsAsync(reset: true));
         }
@@ -106,6 +110,7 @@ public partial class MainWindow : Window
         if (_busy || !ConfirmDiscard())
             return;
         _dirty = false;
+        SetRegister("invoices");
         ShowPanel(DraftListView);
         await RunAsync(() => ReadDraftsAsync(reset: true));
     }
@@ -119,11 +124,33 @@ public partial class MainWindow : Window
             || !ConfirmDiscard())
             return;
         _dirty = false;
+        if (route is "credits" or "bills" or "refunds" or "archive")
+        {
+            SetRegister(route);
+            ShowPanel(DraftListView);
+            HighlightSidebar(source);
+            await RunAsync(() => ReadDraftsAsync(true));
+            return;
+        }
+        var kind = route switch
+        {
+            "products" => "Products", "payments" => "Customer payments",
+            "vendor-payments" => "Vendor payments", _ => route
+        };
+        if (InvoiceSetup.Fields.ContainsKey(kind))
+        {
+            ShowPanel(SetupPane);
+            HighlightSidebar(source);
+            await RunAsync(() => SetupPane.OpenAsync(_api, RunAsync, kind, session.CanEditDrafts));
+            return;
+        }
         var isTodo = route is "board" or "list" or "activity";
-        ShowPanel(isTodo ? TodoPane : ModulePane);
+        ShowPanel(route == "contacts" ? ContactsPane : isTodo ? TodoPane : ModulePane);
         HighlightSidebar(source);
         if (isTodo)
             await RunAsync(() => TodoPane.OpenAsync(route));
+        else if (route == "contacts")
+            await RunAsync(() => ContactsPane.OpenAsync(session));
         else
             await RunAsync(() => ModulePane.OpenAsync(route, session));
     }
@@ -160,7 +187,7 @@ public partial class MainWindow : Window
     private async Task ReadDraftsAsync(bool reset, string? query, string? status)
     {
         var offset = reset ? 0 : _nextOffset;
-        var page = await _api.ListDraftsAsync(offset, query, status);
+        var page = await _api.ListDraftsAsync(offset, query, status, register: _register == "archive" ? null : _register, archived: _register == "archive");
         _invoiceQuery = query;
         _invoiceStatus = status;
         if (reset)
@@ -173,19 +200,22 @@ public partial class MainWindow : Window
         _nextOffset = offset + page.Items.Length;
         MoreDraftsButton.Visibility = page.HasMore ? Visibility.Visible : Visibility.Collapsed;
         EmptyDrafts.Visibility = _drafts.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyDraftsText.Text = query is null && status is null ? "No saved invoices for this company." : "No invoices match your filters.";
-        DraftCount.Text = _drafts.Count == 1 ? "1 invoice shown" : $"{_drafts.Count} invoices shown";
+        EmptyDraftsText.Text = query is null && status is null ? "No saved documents in this register." : "No documents match your filters.";
+        DraftCount.Text = _drafts.Count == 1 ? "1 document shown" : $"{_drafts.Count} documents shown";
     }
 
-    private void NewDraft_Click(object sender, RoutedEventArgs e)
+    private async void NewDraft_Click(object sender, RoutedEventArgs e)
     {
         if (_busy || _session?.CanEditDrafts != true)
             return;
-        ClearMessage();
-        PopulateEditor(null);
-        EditorTabs.SelectedIndex = 0;
-        ShowPanel(DraftEditorView);
-        BuyerBox.Focus();
+        await RunAsync(async () =>
+        {
+            _settings = await _api.SetupAsync();
+            PopulateEditor(null);
+            EditorTabs.SelectedIndex = 0;
+            ShowPanel(DraftEditorView);
+            FindCustomerButton.Focus();
+        });
     }
 
     private async void OpenDraft_Click(object sender, RoutedEventArgs e)
@@ -216,8 +246,18 @@ public partial class MainWindow : Window
 
     private Task OpenDraftAsync(Guid id) => RunAsync(async () =>
     {
+        _settings = await _api.SetupAsync();
         var draft = await _api.GetDraftAsync(id);
+        var history = draft.ConfirmedAt is null ? null : await _api.HistoryAsync(id);
+        var contact = draft is { ConfirmedAt: null, Archived: false, BuyerContactId: Guid buyer } &&
+            draft.Register is "invoices" or "credits" ? await _api.GetContactAsync(buyer) : null;
         PopulateEditor(draft);
+        if (contact is { Archived: false })
+        {
+            _discount = contact.Fields.DiscountPercent;
+            _furtherTax = contact.Fields.FurtherTax;
+        }
+        DisplayHistory(history);
         EditorTabs.SelectedIndex = 0;
         ShowPanel(DraftEditorView);
     });
@@ -232,9 +272,10 @@ public partial class MainWindow : Window
             _attemptedCreate = false;
             var details = draft?.Details;
             BuyerBox.Text = draft?.BuyerName ?? "";
+            _buyerContactId = draft?.BuyerContactId;
             ReferenceBox.Text = draft?.CustomerReference ?? "";
             InvoiceDateBox.SelectedDate = draft?.InvoiceDate.ToDateTime(TimeOnly.MinValue) ?? DateTime.Today;
-            PaymentTermsBox.Text = details?.PaymentTerms ?? "";
+            PopulateInfo(draft);
             PurchaseOrderBox.Text = details?.PurchaseOrderNumber ?? "";
             DeliveryChallanBox.Text = details?.DeliveryChallan ?? "";
             GoodsReceiptBox.Text = details?.GoodsReceiptNumber ?? "";
@@ -242,10 +283,7 @@ public partial class MainWindow : Window
             VehicleNumberBox.Text = details?.VehicleNumber ?? "";
             TermsBox.Text = details?.TermsAndConditions ?? "";
             AdvanceTaxBox.Text = details?.AdvanceTax is > 0 and var advanceTax ? advanceTax.ToString("0.00") : "";
-            BuyerTaxIdBox.Text = details?.BuyerTaxId ?? "";
-            BuyerProvinceBox.Text = details?.BuyerProvince ?? "";
-            BuyerAddressBox.Text = details?.BuyerAddress ?? "";
-            SetRegistration(details?.BuyerRegistrationType);
+            _buyerSnapshot = details;
             _lines.Clear();
             if (draft is not null)
                 _lines.AddRange(draft.Lines);
@@ -257,20 +295,25 @@ public partial class MainWindow : Window
         }
         _dirty = false;
 
-        _canEditInvoice = _session?.CanEditDrafts == true && draft?.ConfirmedAt is null;
-        EditorTitle.Text = draft?.ConfirmedAt is not null ? "Confirmed invoice"
-            : draft is null ? "New invoice" : _canEditInvoice ? "Edit draft" : "View draft";
-        foreach (var field in new[] { BuyerBox, ReferenceBox, PaymentTermsBox, PurchaseOrderBox, DeliveryChallanBox,
-            GoodsReceiptBox, MakeBox, VehicleNumberBox, TermsBox, AdvanceTaxBox, BuyerTaxIdBox, BuyerProvinceBox, BuyerAddressBox })
+        _canEditInvoice = _session?.CanEditDrafts == true && draft?.ConfirmedAt is null && draft?.Archived != true;
+        EditorTitle.Text = draft?.ConfirmedAt is not null ? "Confirmed document"
+            : draft is null ? NewLabel.Text : _canEditInvoice ? "Edit draft" : "View draft";
+        foreach (var field in new[] { ReferenceBox, PurchaseOrderBox, DeliveryChallanBox,
+            GoodsReceiptBox, MakeBox, VehicleNumberBox, TermsBox, AdvanceTaxBox, CustomerRefBox, SalespersonBox, PaymentRefBox, IncotermBox, IncotermLocationBox, BillRefBox })
         {
             field.IsReadOnly = !_canEditInvoice;
         }
-        InvoiceDateBox.IsEnabled = RegistrationBox.IsEnabled = _canEditInvoice;
+        foreach (var control in new Control[] { DocumentTypeBox, PaymentTermsBox, InvoiceDateBox, DeliveryDateBox,
+            DueDateBox, BankBox, AutoPostBox, PaymentMethodBox, FiscalPositionBox, CheckedBox, AdvanceChoiceBox, AccountingDateBox })
+            control.IsEnabled = _canEditInvoice;
         FindCustomerButton.Visibility = LineActions.Visibility = SaveDraftButton.Visibility =
             _canEditInvoice ? Visibility.Visible : Visibility.Collapsed;
         ConfirmDraftButton.Visibility = _canEditInvoice && draft is not null ? Visibility.Visible : Visibility.Collapsed;
-        ConfirmDraftButton.IsEnabled = true;
-        ReloadEditorButton.Visibility = draft is null ? Visibility.Collapsed : Visibility.Visible;
+        ConfirmDraftButton.IsEnabled = _buyerContactId.HasValue;
+        ActivityButton.Visibility = ReloadEditorButton.Visibility = draft is null ? Visibility.Collapsed : Visibility.Visible;
+        DisplayHistory(null);
+        SandboxButton.Visibility = _session?.CanEditDrafts == true && draft is { ConfirmedAt: not null, Archived: false, Register: "invoices" }
+            ? Visibility.Visible : Visibility.Collapsed;
         UpdateTotal();
         DraftSaveState.Text = draft?.ConfirmedAt is { } confirmed ? $"Confirmed locally {confirmed.ToLocalTime():dd MMM yyyy, HH:mm}"
             : draft is null ? "Unsaved draft" : $"Saved {draft.UpdatedAt.ToLocalTime():dd MMM yyyy, HH:mm}";
@@ -280,42 +323,42 @@ public partial class MainWindow : Window
     {
         if (_busy || !_canEditInvoice)
             return;
-        if (BuyerBox.Text.Trim().Length == 0 || InvoiceDateBox.SelectedDate is not { } date || date == DateTime.MinValue)
+        if (_buyerContactId is null || BuyerBox.Text.Trim().Length == 0 || InvoiceDateBox.SelectedDate is not { } date || date == DateTime.MinValue)
         {
             EditorTabs.SelectedIndex = 0;
-            ShowMessage("Enter a customer name and a valid invoice date.", error: true);
+            ShowMessage("Select a saved contact and enter a valid invoice date.", error: true);
             return;
         }
         if (_lines.All(line => line.Kind is not null))
         {
-            EditorTabs.SelectedIndex = 1;
+            EditorTabs.SelectedIndex = 0;
             ShowMessage("Add at least one product before saving this invoice.", error: true);
             return;
         }
         if (!TryAdvanceTax(out var advanceTax))
         {
-            EditorTabs.SelectedIndex = 2;
+            AdvanceTaxBox.Focus();
             ShowMessage("Enter a nonnegative advance tax amount with up to two decimal places.", error: true);
             return;
         }
         var details = new InvoiceDetails
         {
-            BuyerTaxId = DraftLine.Clean(BuyerTaxIdBox.Text),
-            BuyerRegistrationType = RegistrationBox.SelectedIndex > 0
-                ? (RegistrationBox.SelectedItem as ComboBoxItem)?.Content as string : null,
-            BuyerProvince = DraftLine.Clean(BuyerProvinceBox.Text),
-            BuyerAddress = DraftLine.Clean(BuyerAddressBox.Text),
+            BuyerTaxId = _buyerSnapshot?.BuyerTaxId,
+            BuyerRegistrationType = _buyerSnapshot?.BuyerRegistrationType,
+            BuyerProvince = _buyerSnapshot?.BuyerProvince,
+            BuyerAddress = _buyerSnapshot?.BuyerAddress,
             PurchaseOrderNumber = DraftLine.Clean(PurchaseOrderBox.Text),
             DeliveryChallan = DraftLine.Clean(DeliveryChallanBox.Text),
             GoodsReceiptNumber = DraftLine.Clean(GoodsReceiptBox.Text),
             Make = DraftLine.Clean(MakeBox.Text),
             VehicleNumber = DraftLine.Clean(VehicleNumberBox.Text),
-            PaymentTerms = DraftLine.Clean(PaymentTermsBox.Text),
+            PaymentTerms = Chosen(PaymentTermsBox),
+            Other = ReadInfo(),
             TermsAndConditions = DraftLine.Clean(TermsBox.Text),
             AdvanceTax = advanceTax
         };
         var input = new DraftInput(BuyerBox.Text.Trim(), DateOnly.FromDateTime(date), DraftLine.Clean(ReferenceBox.Text),
-            [.. _lines], details);
+            [.. _lines], details, _buyerContactId);
         await RunAsync(async () =>
         {
             if (_revision is null)
@@ -326,7 +369,16 @@ public partial class MainWindow : Window
             var saved = _revision is { } revision
                 ? await _api.UpdateDraftAsync(_draftKey, revision, input)
                 : await _api.CreateDraftAsync(_draftKey, input);
+            if (_register != saved.Register)
+            {
+                SetRegister(saved.Register);
+                HighlightSidebar(RegisterButton());
+            }
+            var discount = _discount;
+            var furtherTax = _furtherTax;
             PopulateEditor(saved);
+            _discount = discount;
+            _furtherTax = furtherTax;
             ShowMessage("Draft saved.");
         });
     }
@@ -338,7 +390,7 @@ public partial class MainWindow : Window
         if (_lines.Any(line => line.Kind is null
             && (line.HsCode is null || line.SaleType is null || line.Uom is null || line.TaxRate is null)))
         {
-            EditorTabs.SelectedIndex = 1;
+            EditorTabs.SelectedIndex = 0;
             ShowMessage("Enter HS code, sale type, UOM and sales tax rate for each product before confirming.", error: true);
             return;
         }
@@ -348,14 +400,14 @@ public partial class MainWindow : Window
         await RunAsync(async () =>
         {
             PopulateEditor(await _api.ConfirmDraftAsync(_draftKey, revision));
-            ShowMessage("Invoice confirmed locally. FBR submission is pending integration.");
+            ShowMessage("Confirmed locally. No invoice was submitted to FBR.");
         });
     }
 
     private async void ReloadDraft_Click(object sender, RoutedEventArgs e)
     {
         if (!_busy && (_revision is not null || _attemptedCreate) && ConfirmDiscard())
-            await RunAsync(async () => PopulateEditor(await _api.GetDraftAsync(_draftKey)));
+            await OpenDraftAsync(_draftKey);
     }
 
     private void AddLine_Click(object sender, RoutedEventArgs e) => AddLine();
@@ -364,7 +416,7 @@ public partial class MainWindow : Window
 
     private void AddLine(string? kind = null)
     {
-        if (CanAddLine() && InvoiceDialogs.EditLine(this, null, kind) is { } added)
+        if (CanAddLine() && InvoiceDialogs.EditLine(this, null, _settings, IsPurchase, _discount, _furtherTax, kind) is { } added)
             InsertLine(added);
     }
 
@@ -383,23 +435,20 @@ public partial class MainWindow : Window
         var index = LinesGrid.SelectedItem is InvoiceLineRow selected ? selected.Number : _lines.Count;
         _lines.Insert(index, line);
         RefreshLines(index);
+        RefreshAdvance();
         MarkChanged();
     }
 
-    private async void Catalog_Click(object sender, RoutedEventArgs e)
+    private void Catalog_Click(object sender, RoutedEventArgs e)
     {
         if (!CanAddLine())
             return;
-        await RunAsync(async () =>
-        {
-            var lookups = await _api.ListInvoiceLookupsAsync();
-            if (InvoiceDialogs.Choose(this, "Product catalog", "Search recent products by name or HS code", lookups.Products,
-                line => string.Join(" · ", new[] { line.Description, line.HsCode, line.Uom, line.SaleType,
-                    line.TaxRate is { } rate ? $"{rate:0.####}%" : null }.OfType<string>())) is { } selected)
-            {
-                InsertLine(selected with { Quantity = 1, Discount = 0 });
-            }
-        });
+        var products = _settings.Where(x => !x.Archived && x.Kind == "Products" && x.Get(IsPurchase ? "Purchase" : "Sales") != "No").ToArray();
+        var selected = InvoiceDialogs.Choose(this, "Product catalog", "Search by name, reference or HS code", products,
+            x => $"{x.Name}   ·   {x.Get("Reference")}   ·   {x.Get("HS code")}   ·   {x.Get("UOM")}");
+        if (selected is not null && InvoiceDialogs.EditLine(this, selected.Product(IsPurchase), _settings, IsPurchase,
+            _discount, _furtherTax, fromCatalog: true) is { } line)
+            InsertLine(line);
     }
 
     private async void FindCustomer_Click(object sender, RoutedEventArgs e)
@@ -408,15 +457,26 @@ public partial class MainWindow : Window
             return;
         await RunAsync(async () =>
         {
-            var lookups = await _api.ListInvoiceLookupsAsync();
-            if (InvoiceDialogs.Choose(this, "Find customer", "Search recent customers by name or tax ID",
-                lookups.Customers, customer => customer.Label) is not { } selected)
+            if (await ContactPicker.ChooseAsync(this, _api, IsPurchase) is not { } selected)
                 return;
             BuyerBox.Text = selected.Name;
-            BuyerTaxIdBox.Text = selected.TaxId ?? "";
-            BuyerProvinceBox.Text = selected.Province ?? "";
-            BuyerAddressBox.Text = selected.Address ?? "";
-            SetRegistration(selected.RegistrationType);
+            _buyerContactId = selected.ContactId;
+            _buyerSnapshot = new InvoiceDetails
+            {
+                BuyerTaxId = selected.TaxId, BuyerProvince = selected.Province,
+                BuyerAddress = selected.Address, BuyerRegistrationType = selected.RegistrationType
+            };
+            _discount = selected.DiscountPercent;
+            _furtherTax = selected.FurtherTax;
+            SetChoice(PaymentTermsBox, "Payment terms", selected.PaymentTerms);
+            SetChoice(PaymentMethodBox, "Payment methods", selected.PaymentMethod);
+            SetChoice(FiscalPositionBox, "Fiscal positions", selected.FiscalPosition);
+            SalespersonBox.Text = selected.Salesperson ?? "";
+            TermsBox.Text = selected.TermsAndConditions ?? "";
+            SetChoice(AdvanceChoiceBox, "Advance taxes", selected.AdvanceTax);
+            AdvanceTaxBox.Clear();
+            RefreshAdvance();
+            MarkChanged();
         });
     }
 
@@ -437,10 +497,11 @@ public partial class MainWindow : Window
 
     private void EditLine(InvoiceLineRow row)
     {
-        if (_busy || !_canEditInvoice || InvoiceDialogs.EditLine(this, row.Line) is not { } changed)
+        if (_busy || !_canEditInvoice || InvoiceDialogs.EditLine(this, row.Line, _settings, IsPurchase, _discount, _furtherTax) is not { } changed)
             return;
         _lines[row.Number - 1] = changed;
         RefreshLines(row.Number - 1);
+        RefreshAdvance();
         MarkChanged();
     }
 
@@ -455,6 +516,7 @@ public partial class MainWindow : Window
         }
         _lines.RemoveAt(row.Number - 1);
         RefreshLines(Math.Min(row.Number - 1, _lines.Count - 1));
+        RefreshAdvance();
         MarkChanged();
     }
 
@@ -465,16 +527,6 @@ public partial class MainWindow : Window
         if (LinesGrid.SelectedItem is { } selected)
             LinesGrid.ScrollIntoView(selected);
         EmptyLines.Visibility = _lines.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void SetRegistration(string? type)
-    {
-        RegistrationBox.SelectedIndex = type switch
-        {
-            "Registered" => 1,
-            "Unregistered" => 2,
-            _ => 0
-        };
     }
 
     private void Editor_TextChanged(object sender, TextChangedEventArgs e) => MarkChanged();
@@ -620,6 +672,10 @@ public partial class MainWindow : Window
         AccountsGrid.ItemsSource = null;
         AdminCompanies.ItemsSource = null;
         TodoPane.Reset();
+        ContactsPane.Reset();
+        SetupPane.Reset();
+        _settings = [];
+        SetRegister("invoices");
         ModulePane.Reset();
         HighlightSidebar(null);
         ClearMessage();
@@ -637,9 +693,11 @@ public partial class MainWindow : Window
         DraftEditorView.Visibility = panel == DraftEditorView ? Visibility.Visible : Visibility.Collapsed;
         AdminView.Visibility = panel == AdminView ? Visibility.Visible : Visibility.Collapsed;
         TodoPane.Visibility = panel == TodoPane ? Visibility.Visible : Visibility.Collapsed;
+        SetupPane.Visibility = panel == SetupPane ? Visibility.Visible : Visibility.Collapsed;
+        ContactsPane.Visibility = panel == ContactsPane ? Visibility.Visible : Visibility.Collapsed;
         ModulePane.Visibility = panel == ModulePane ? Visibility.Visible : Visibility.Collapsed;
         if (panel == DraftListView || panel == DraftEditorView)
-            HighlightSidebar(NavDrafts);
+            HighlightSidebar(RegisterButton());
         else if (panel == AdminView)
             HighlightSidebar(NavAdmin);
     }

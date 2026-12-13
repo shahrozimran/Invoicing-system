@@ -20,8 +20,18 @@ public partial class WorkspaceModuleView : UserControl
     internal async Task OpenAsync(string route, Session session)
     {
         _route = route;
+        _displayed = null;
         _session = session;
         var (title, summary, pendingMessage) = Page(route);
+        Filters.Visibility = route is "invoice-analysis" or "fbr-sales" or "fbr-hs" ? Visibility.Visible : Visibility.Collapsed;
+        HsFilter.Visibility = BrandFilter.Visibility = StatusFilter.Visibility = route is "fbr-sales" or "fbr-hs" ? Visibility.Visible : Visibility.Collapsed;
+        StartDate.SelectedDate = EndDate.SelectedDate = null;
+        Brand.Clear();
+        Hs.Clear();
+        FbrStatus.ItemsSource = new[] { "All", "Draft", "Pending", "Sandbox valid", "Failed" };
+        FbrStatus.SelectedIndex = 0;
+        Details.Visibility = route == "fbr-hs" ? Visibility.Visible : Visibility.Collapsed;
+        Details.IsChecked = false;
         PageTitle.Text = title;
         PageSummary.Text = summary;
         DataPanel.Visibility = pendingMessage is null && route != "discuss" ? Visibility.Visible : Visibility.Collapsed;
@@ -40,6 +50,7 @@ public partial class WorkspaceModuleView : UserControl
     internal void Reset()
     {
         _session = null;
+        _displayed = null;
         _pendingBody = null;
         ReportGrid.ItemsSource = null;
         DiscussionFeed.ItemsSource = null;
@@ -58,13 +69,14 @@ public partial class WorkspaceModuleView : UserControl
             DiscussionScroll.ScrollToEnd();
             return;
         }
-        var report = _route == "apps" ? AvailableApps(session) : await _api.GetWorkspaceReportAsync(_route);
+        var report = _route == "apps" ? AvailableApps(session) : await _api.GetWorkspaceReportAsync(_route, Query());
+        _displayed = report;
         ReportGrid.Columns.Clear();
         for (var index = 0; index < report.Columns.Length; index++)
         {
             ReportGrid.Columns.Add(new DataGridTextColumn
             {
-                Header = report.Columns[index], Binding = new Binding($"[{index}]"), MinWidth = 94,
+                Header = report.Columns[index], Binding = new Binding($"[{index}]"), MinWidth = report.Columns.Length > 8 ? 134 : 100,
                 Width = new DataGridLength(index == 0 ? 1.35 : 1, DataGridLengthUnitType.Star),
                 ElementStyle = (Style)FindResource("InvoiceLineText")
             });
@@ -99,7 +111,7 @@ public partial class WorkspaceModuleView : UserControl
         if (session.Company is not null)
         {
             apps.AddRange([
-                ["Discuss", "Company message feed"], ["Contacts", "Customers from invoices"], ["Dashboards", "Workspace totals"],
+                ["Discuss", "Company message feed"], ["Contacts", "Company contacts"], ["Dashboards", "Workspace totals"],
                 ["Invoicing", "Sales invoices and internal reports"], ["Employees", "Company team directory"]
             ]);
         }
@@ -111,17 +123,12 @@ public partial class WorkspaceModuleView : UserControl
     private static (string Title, string Summary, string? Pending) Page(string route) => route switch
     {
         "discuss" => ("Discuss", "Post updates for users in your company.", null),
-        "contacts" => ("Contacts", "Customer details from recent company invoices.", null),
         "dashboard" => ("Dashboards", "An overview of invoices and your open tasks.", null),
         "invoice-analysis" => ("Invoice Analysis", "Monthly totals for all saved company invoices.", null),
-        "fbr-sales" => ("FBR Sale Report", "Internal monthly totals from locally confirmed invoices.", null),
-        "fbr-hs" => ("FBR HS Code Report", "Items from locally confirmed invoices, grouped by HS code and unit.", null),
+        "fbr-sales" => ("FBR Sale Report", "Product lines from locally confirmed sales invoices in PKR.", null),
+        "fbr-hs" => ("FBR HS Code Report", "Confirmed sales in PKR by HS code and unit. Select Detailed to see individual lines.", null),
+        "fbr-logs" => ("FBR logs", "Sandbox validation attempts for this company. No production submissions.", null),
         "team" => ("Employees", "Active accounts in your company workspace.", null),
-        "products" => ("Products", "Products used on recent company invoices.", null),
-        "configuration" => ("Configuration", "Invoice defaults and integration status.", null),
-        "credits" => ("Credit Notes", "Customer corrections and returns.", "Credit note numbering and posting are pending."),
-        "payments" => ("Payments", "Customer payment records.", "Payment recording and reconciliation are pending."),
-        "vendors" => ("Vendors", "Supplier invoicing.", "Vendor records and purchase bills are pending."),
         _ => ("Apps", "Workspace modules available to your account.", null)
     };
 

@@ -168,13 +168,21 @@
                                         <Expander x:Name="CustomerNavigation" Header="Customers" Style="{StaticResource NavGroup}">
                                             <StackPanel>
                                                 <Button Content="Invoices" Style="{StaticResource NavChild}" Click="ShowDrafts_Click"/>
-                                                <Button Content="Credit Notes" Style="{StaticResource NavChild}" Click="ModuleNav_Click" CommandParameter="credits"/>
+                                                <Button Content="Credit Notes" Style="{StaticResource NavChild}" Click="ModuleNav_Click" x:Name="NavCredits" CommandParameter="credits"/>
                                                 <Button Content="Payments" Style="{StaticResource NavChild}" Click="ModuleNav_Click" CommandParameter="payments"/>
                                                 <Button Content="Products" Style="{StaticResource NavChild}" Click="ModuleNav_Click" CommandParameter="products"/>
                                                 <Button Content="Customers" Style="{StaticResource NavChild}" Click="ModuleNav_Click" CommandParameter="contacts"/>
                                             </StackPanel>
                                         </Expander>
-                                        <Button Content="Vendors" Style="{StaticResource NavChild}" Click="ModuleNav_Click" CommandParameter="vendors"/>
+                                        <Expander Header="Vendors" Style="{StaticResource NavGroup}">
+                                            <StackPanel>
+                                                <Button Content="Bills" Style="{StaticResource NavChild}" Click="ModuleNav_Click" x:Name="NavBills" CommandParameter="bills"/>
+                                                <Button Content="Refunds" Style="{StaticResource NavChild}" Click="ModuleNav_Click" x:Name="NavRefunds" CommandParameter="refunds"/>
+                                                <Button Content="Payments" Style="{StaticResource NavChild}" Click="ModuleNav_Click" CommandParameter="vendor-payments"/>
+                                                <Button Content="Products" Style="{StaticResource NavChild}" Click="ModuleNav_Click" CommandParameter="products"/>
+                                                <Button Content="Vendors" Style="{StaticResource NavChild}" Click="ModuleNav_Click" CommandParameter="contacts"/>
+                                            </StackPanel>
+                                        </Expander>
                                         <Expander x:Name="ReportingNavigation" Header="Reporting" Style="{StaticResource NavGroup}">
                                             <StackPanel>
                                                 <Button Content="Invoice Analysis" Style="{StaticResource NavChild}" Click="ModuleNav_Click" CommandParameter="invoice-analysis"/>
@@ -182,7 +190,9 @@
                                                 <Button Content="FBR HS Code Report" Style="{StaticResource NavChild}" Click="ModuleNav_Click" CommandParameter="fbr-hs"/>
                                             </StackPanel>
                                         </Expander>
-                                        <Button Content="Configuration" Style="{StaticResource NavChild}" Click="ModuleNav_Click" CommandParameter="configuration"/>
+                                        <Expander Header="Configuration" Style="{StaticResource NavGroup}">
+                                            <StackPanel x:Name="ConfigLinks"/>
+                                        </Expander>
                                     </StackPanel>
                                 </Expander>
                                 <Button Content="Employees" Style="{StaticResource Nav}" Click="ModuleNav_Click" CommandParameter="team"/>
@@ -250,12 +260,12 @@
                                     automation:AutomationProperties.Name="New invoice" VerticalAlignment="Center" Margin="10,0,0,0">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE710;" Style="{StaticResource Icon}" Margin="0,0,8,0"/>
-                                    <TextBlock Text="New invoice"/>
+                                    <TextBlock x:Name="NewLabel" Text="New invoice"/>
                                 </StackPanel>
                             </Button>
                             <StackPanel>
-                                <TextBlock Text="Invoices" Style="{StaticResource PageTitle}"/>
-                                <TextBlock Text="Manage sales invoices for your company." Foreground="{StaticResource Muted}" Margin="0,5,0,0"
+                                <TextBlock x:Name="RegisterTitle" Text="Invoices" Style="{StaticResource PageTitle}"/>
+                                <TextBlock x:Name="RegisterHint" Text="Manage sales invoices for your company." Foreground="{StaticResource Muted}" Margin="0,5,0,0"
                                            TextWrapping="Wrap"/>
                             </StackPanel>
                         </DockPanel>
@@ -305,13 +315,22 @@
                                               automation:AutomationProperties.Name="Invoices" MouseDoubleClick="Drafts_DoubleClick"
                                               CanUserSortColumns="False" KeyDown="Drafts_KeyDown">
                                         <DataGrid.Columns>
-                                            <DataGridTextColumn Header="Customer" Binding="{Binding BuyerName}" Width="2*" MinWidth="115"
+                                            <DataGridTextColumn Header="Number" Binding="{Binding Number}" Width="126"/>
+                                        <DataGridTextColumn Header="Customer" Binding="{Binding BuyerName}" Width="2*" MinWidth="115"
                                                                 ElementStyle="{StaticResource InvoiceLineText}"/>
                                             <DataGridTextColumn Header="Reference" Binding="{Binding CustomerReference, TargetNullValue=—}" Width="1.2*" MinWidth="90"
                                                                 ElementStyle="{StaticResource InvoiceLineText}"/>
                                             <DataGridTextColumn Header="Invoice date" Binding="{Binding InvoiceDate, StringFormat=dd MMM yyyy}" Width="113"/>
                                             <DataGridTextColumn Header="Pre-tax (PKR)" Binding="{Binding PreTaxTotal, StringFormat=N2}" Width="113"/>
                                             <DataGridTemplateColumn Header="Status" CellTemplate="{StaticResource InvoiceStatus}" Width="113"/>
+                                        <DataGridTextColumn Header="GST amount" Binding="{Binding SalesTaxTotal, StringFormat=N2}" Width="120"/>
+                                        <DataGridTextColumn Header="Inc. sales tax" Binding="{Binding Total, StringFormat=N2}" Width="132"/>
+                                        <DataGridTextColumn Header="PO number" Binding="{Binding PurchaseOrderNumber}" Width="125"/>
+                                        <DataGridTextColumn Header="Delivery challan" Binding="{Binding DeliveryChallan}" Width="135"/>
+                                        <DataGridTextColumn Header="Due date" Binding="{Binding DueDate, StringFormat=dd MMM yyyy}" Width="115"/>
+                                        <DataGridTextColumn Header="Total discount" Binding="{Binding Discount, StringFormat=N2}" Width="130"/>
+                                        <DataGridTextColumn Header="FBR invoice number" Binding="{Binding FbrNumber}" Width="160"/>
+                                        <DataGridTextColumn Header="FBR status" Binding="{Binding FbrStatus}" Width="115"/>
                                         </DataGrid.Columns>
                                     </DataGrid>
                                     <StackPanel x:Name="EmptyDrafts" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -328,7 +347,8 @@
                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                             <Button x:Name="MoreDraftsButton" Content="Load more" Style="{StaticResource Secondary}"
                                                     Margin="0,0,7,0" Click="MoreDrafts_Click" Visibility="Collapsed"/>
-                                            <Button Content="Open selected" Click="OpenDraft_Click">
+                                            <Button x:Name="ArchiveButton" Content="Archive" Click="Archive_Click" Style="{StaticResource Quiet}" Margin="0,0,7,0"/>
+                                        <Button Content="Open selected" Click="OpenDraft_Click">
                                                 <Button.Style>
                                                     <Style TargetType="Button" BasedOn="{StaticResource Secondary}">
                                                         <Style.Triggers>
@@ -356,6 +376,7 @@
                         </Grid.RowDefinitions>
                         <DockPanel Margin="0,0,0,16">
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,16,0,0">
+                                <Button x:Name="ActivityButton" Content="Activity" Style="{StaticResource Quiet}" Margin="0,0,7,0" Click="Activity_Click"/>
                                 <Button x:Name="ReloadEditorButton" Content="Reload saved" Style="{StaticResource Secondary}"
                                         Click="ReloadDraft_Click"/>
                                 <Button x:Name="ConfirmDraftButton" Content="Confirm locally" Style="{StaticResource Secondary}"
@@ -369,11 +390,11 @@
                                 </Button>
                             </StackPanel>
                             <StackPanel VerticalAlignment="Center">
-                                <Button Style="{StaticResource Nav}" Click="ShowDrafts_Click" HorizontalAlignment="Left" MinHeight="26"
+                                <Button Style="{StaticResource Nav}" Click="BackToRegister_Click" HorizontalAlignment="Left" MinHeight="26"
                                         Padding="0,2,8,2" Margin="0,0,0,3" automation:AutomationProperties.Name="Back to invoices">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="&#xE72B;" Style="{StaticResource Icon}" FontSize="12" Margin="0,0,6,0"/>
-                                        <TextBlock Text="Invoices"/>
+                                        <TextBlock x:Name="BackLabel" Text="Invoices"/>
                                     </StackPanel>
                                 </Button>
                                 <TextBlock x:Name="EditorTitle" Style="{StaticResource PageTitle}" TextTrimming="CharacterEllipsis"/>
@@ -381,177 +402,193 @@
                                            TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </DockPanel>
-                        <Border Grid.Row="1" Style="{StaticResource Card}">
-                            <TabControl x:Name="EditorTabs" Style="{StaticResource EditorTabStrip}">
-
-                                <TabItem Header="Invoice details">
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                        <StackPanel Style="{StaticResource EditorForm}">
-                                            <TextBlock Text="Customer and billing" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
-                                            <UniformGrid Columns="2">
-                                                <StackPanel Margin="0,0,14,14">
-                                                    <TextBlock Text="Customer" Style="{StaticResource FieldLabel}"/>
-                                                    <DockPanel>
-                                                        <Button x:Name="FindCustomerButton" DockPanel.Dock="Right" Content="Find" Margin="7,0,0,0"
-                                                                Style="{StaticResource Quiet}" Click="FindCustomer_Click" ToolTip="Find customer"
-                                                                automation:AutomationProperties.Name="Find customer"/>
-                                                        <TextBox x:Name="BuyerBox" Style="{StaticResource Input}" MaxLength="160"
-                                                                 automation:AutomationProperties.Name="Customer" TextChanged="Editor_TextChanged"/>
-                                                    </DockPanel>
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                            <Border Style="{StaticResource Card}" Padding="16,14,4,12">
+                                <StackPanel>
+                                    <UniformGrid Columns="3">
+                                        <StackPanel Margin="0,0,12,9">
+                                            <TextBlock x:Name="BuyerLabel" Text="Customer *" Style="{StaticResource FieldLabel}"/>
+                                            <DockPanel>
+                                                <Button x:Name="FindCustomerButton" Content="Select contact" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Margin="6,0,0,0" Click="FindCustomer_Click"/>
+                                                <TextBox x:Name="BuyerBox" IsReadOnly="True" Style="{StaticResource Input}" automation:AutomationProperties.Name="Customer"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,9">
+                                            <TextBlock Text="Customer invoice reference" Style="{StaticResource FieldLabel}"/>
+                                            <TextBox x:Name="ReferenceBox" MaxLength="100" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="Customer invoice reference"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,9">
+                                            <TextBlock Text="Invoice date *" Style="{StaticResource FieldLabel}"/>
+                                            <DatePicker x:Name="InvoiceDateBox" Style="{StaticResource InvoiceDate}" SelectedDateChanged="Editor_DateChanged" automation:AutomationProperties.Name="Invoice date *"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,9">
+                                            <TextBlock Text="Invoice type" Style="{StaticResource FieldLabel}"/>
+                                            <ComboBox x:Name="DocumentTypeBox" Style="{StaticResource Select}" SelectionChanged="Editor_DateChanged" automation:AutomationProperties.Name="Invoice type"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,9">
+                                            <TextBlock Text="Payment terms" Style="{StaticResource FieldLabel}"/>
+                                            <ComboBox x:Name="PaymentTermsBox" Style="{StaticResource Select}" SelectionChanged="Editor_DateChanged" automation:AutomationProperties.Name="Payment terms"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,9">
+                                            <TextBlock Text="Currency" Style="{StaticResource FieldLabel}"/>
+                                            <TextBlock Text="PKR" FontWeight="SemiBold" Margin="12,11"/>
+                                        </StackPanel>
+                                    </UniformGrid>
+                                    <UniformGrid Columns="5">
+                                        <StackPanel Margin="0,0,12,9">
+                                            <TextBlock Text="PO number" Style="{StaticResource FieldLabel}"/>
+                                            <TextBox x:Name="PurchaseOrderBox" MaxLength="100" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="PO number"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,9">
+                                            <TextBlock Text="Delivery challan" Style="{StaticResource FieldLabel}"/>
+                                            <TextBox x:Name="DeliveryChallanBox" MaxLength="100" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="Delivery challan"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,9">
+                                            <TextBlock Text="GRN" Style="{StaticResource FieldLabel}"/>
+                                            <TextBox x:Name="GoodsReceiptBox" MaxLength="100" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="GRN"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,9">
+                                            <TextBlock Text="Make" Style="{StaticResource FieldLabel}"/>
+                                            <TextBox x:Name="MakeBox" MaxLength="120" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="Make"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="0,0,12,9">
+                                            <TextBlock Text="Vehicle number" Style="{StaticResource FieldLabel}"/>
+                                            <TextBox x:Name="VehicleNumberBox" MaxLength="40" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="Vehicle number"/>
+                                        </StackPanel>
+                                    </UniformGrid>
+                                    <TabControl x:Name="EditorTabs" Style="{StaticResource EditorTabStrip}" MinHeight="264">
+                                        <TabItem Header="Invoice lines">
+                                            <Grid Margin="0,12,12,8" Height="238">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="*"/>
+                                                </Grid.RowDefinitions>
+                                                <DockPanel>
+                                                <Button x:Name="ColumnButton" DockPanel.Dock="Right" Content="Columns" Style="{StaticResource Quiet}" VerticalAlignment="Top" Click="Columns_Click"/>
+                                                <WrapPanel x:Name="LineActions" Margin="0,0,0,6">
+                                                    <Button Content="Add a line" Style="{StaticResource Action}" Click="AddLine_Click" Margin="0,0,7,6"/>
+                                                    <Button Content="Catalog" Style="{StaticResource Quiet}" Click="Catalog_Click" Margin="0,0,7,6"/>
+                                                    <Button Content="Add section" Style="{StaticResource Secondary}" Click="AddSection_Click" Margin="0,0,7,6"/>
+                                                    <Button Content="Add note" Style="{StaticResource Secondary}" Click="AddNote_Click" Margin="0,0,7,6"/>
+                                                    <Button Content="Edit selected" Style="{StaticResource Quiet}" Click="EditLine_Click" Margin="0,0,7,6"/>
+                                                    <Button Content="Remove selected" Style="{StaticResource Quiet}" Click="RemoveLine_Click" Margin="0,0,7,6"/>
+                                                </WrapPanel>
+                                                </DockPanel>
+                                                <DataGrid x:Name="LinesGrid" Grid.Row="1" Style="{StaticResource Table}" IsReadOnly="True"
+                                                CanUserSortColumns="False" MouseDoubleClick="Lines_DoubleClick"
+                                                HorizontalScrollBarVisibility="Auto" automation:AutomationProperties.Name="Invoice lines">
+                                                <DataGrid.Columns>
+                                                    <DataGridTextColumn Header="No." Binding="{Binding Number}" Width="45"/>
+                                                    <DataGridTextColumn Header="Product / text" Binding="{Binding Product}" Width="2*" MinWidth="150"
+                                                    ElementStyle="{StaticResource InvoiceLineText}"/>
+                                                    <DataGridTextColumn Header="HS code" Binding="{Binding Line.HsCode}" Width="91"/>
+                                                    <DataGridTextColumn Header="Sale type" Binding="{Binding Line.SaleType}" Width="*" MinWidth="115"
+                                                    ElementStyle="{StaticResource InvoiceLineText}"/>
+                                                    <DataGridTextColumn Header="UOM" Binding="{Binding Line.Uom}" Width="64"
+                                                    ElementStyle="{StaticResource InvoiceLineText}"/>
+                                                    <DataGridTextColumn Header="FBR qty" Binding="{Binding Quantity}" Width="75"/>
+                                                    <DataGridTextColumn Header="Taxes" Binding="{Binding Tax}" Width="62"/>
+                                                    <DataGridTextColumn Header="Unit price" Binding="{Binding UnitPrice}" Width="88"/>
+                                                    <DataGridTextColumn Header="Discount" Binding="{Binding Discount}" Visibility="Collapsed" Width="84"/>
+                                                    <DataGridTextColumn Header="Amount" Binding="{Binding Amount}" Width="88"/>
+                                                </DataGrid.Columns>
+                                            </DataGrid>
+                                            <TextBlock x:Name="EmptyLines" Grid.Row="1" Text="Add a product to start this invoice." Foreground="{StaticResource Muted}"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                                        </Grid>
+                                    </TabItem>
+                                    <TabItem Header="Other info">
+                                        <StackPanel Margin="0,14,0,0">
+                                            <UniformGrid Columns="3">
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Customer reference" Style="{StaticResource FieldLabel}"/>
+                                                    <TextBox x:Name="CustomerRefBox" MaxLength="160" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="Customer reference"/>
                                                 </StackPanel>
-                                                <StackPanel Margin="0,0,0,14">
-                                                    <TextBlock Text="Customer invoice reference" Style="{StaticResource FieldLabel}"/>
-                                                    <TextBox x:Name="ReferenceBox" Style="{StaticResource Input}" MaxLength="100"
-                                                             automation:AutomationProperties.Name="Customer invoice reference" TextChanged="Editor_TextChanged"/>
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Salesperson" Style="{StaticResource FieldLabel}"/>
+                                                    <TextBox x:Name="SalespersonBox" MaxLength="160" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="Salesperson"/>
                                                 </StackPanel>
-                                                <StackPanel Margin="0,0,14,14">
-                                                    <TextBlock Text="Invoice date" Style="{StaticResource FieldLabel}"/>
-                                                    <DatePicker x:Name="InvoiceDateBox" Style="{StaticResource InvoiceDate}"
-                                                                automation:AutomationProperties.Name="Invoice date"
-                                                                SelectedDateChanged="Editor_DateChanged" DateValidationError="InvoiceDate_Invalid"/>
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Recipient bank" Style="{StaticResource FieldLabel}"/>
+                                                    <ComboBox x:Name="BankBox" Style="{StaticResource Select}" SelectionChanged="Editor_DateChanged" automation:AutomationProperties.Name="Recipient bank"/>
                                                 </StackPanel>
-                                                <StackPanel Margin="0,0,0,14">
-                                                    <TextBlock Text="Payment terms" Style="{StaticResource FieldLabel}"/>
-                                                    <TextBox x:Name="PaymentTermsBox" Style="{StaticResource Input}" MaxLength="160"
-                                                             automation:AutomationProperties.Name="Payment terms" TextChanged="Editor_TextChanged"/>
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Payment reference" Style="{StaticResource FieldLabel}"/>
+                                                    <TextBox x:Name="PaymentRefBox" MaxLength="160" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="Payment reference"/>
                                                 </StackPanel>
-                                                <StackPanel Margin="0,0,14,0">
-                                                    <TextBlock Text="Invoice type" Style="{StaticResource FieldLabel}"/>
-                                                    <Border Background="{StaticResource Canvas}" CornerRadius="8" Padding="12,10">
-                                                        <TextBlock Text="Sale invoice" Foreground="{StaticResource Ink}"/>
-                                                    </Border>
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Delivery date" Style="{StaticResource FieldLabel}"/>
+                                                    <DatePicker x:Name="DeliveryDateBox" Style="{StaticResource InvoiceDate}" SelectedDateChanged="Editor_DateChanged" automation:AutomationProperties.Name="Delivery date"/>
                                                 </StackPanel>
-                                                <StackPanel>
-                                                    <TextBlock Text="Currency" Style="{StaticResource FieldLabel}"/>
-                                                    <Border Background="{StaticResource Canvas}" CornerRadius="8" Padding="12,10" Margin="0,0,14,0">
-                                                        <TextBlock Text="PKR" Foreground="{StaticResource Ink}"/>
-                                                    </Border>
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Due date" Style="{StaticResource FieldLabel}"/>
+                                                    <DatePicker x:Name="DueDateBox" Style="{StaticResource InvoiceDate}" SelectedDateChanged="Editor_DateChanged" automation:AutomationProperties.Name="Due date"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Incoterm" Style="{StaticResource FieldLabel}"/>
+                                                    <TextBox x:Name="IncotermBox" MaxLength="160" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="Incoterm"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Incoterm location" Style="{StaticResource FieldLabel}"/>
+                                                    <TextBox x:Name="IncotermLocationBox" MaxLength="160" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="Incoterm location"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Fiscal position" Style="{StaticResource FieldLabel}"/>
+                                                    <ComboBox x:Name="FiscalPositionBox" Style="{StaticResource Select}" SelectionChanged="Editor_DateChanged" automation:AutomationProperties.Name="Fiscal position"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Payment method" Style="{StaticResource FieldLabel}"/>
+                                                    <ComboBox x:Name="PaymentMethodBox" Style="{StaticResource Select}" SelectionChanged="Editor_DateChanged" automation:AutomationProperties.Name="Payment method"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Auto-post preference (saved only)" TextWrapping="Wrap" Style="{StaticResource FieldLabel}"/>
+                                                    <ComboBox x:Name="AutoPostBox" Style="{StaticResource Select}" SelectionChanged="Editor_DateChanged" automation:AutomationProperties.Name="Auto-post"/>
+                                                </StackPanel>
+                                                <CheckBox x:Name="CheckedBox" Content="Checked" VerticalAlignment="Center" Click="Checked_Click"/>
+                                            </UniformGrid>
+                                            <UniformGrid x:Name="BillInfo" Columns="2">
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Bill reference" Style="{StaticResource FieldLabel}"/>
+                                                    <TextBox x:Name="BillRefBox" MaxLength="160" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="Bill reference"/>
+                                                </StackPanel>
+                                                <StackPanel Margin="0,0,12,9">
+                                                    <TextBlock Text="Accounting date" Style="{StaticResource FieldLabel}"/>
+                                                    <DatePicker x:Name="AccountingDateBox" Style="{StaticResource InvoiceDate}" SelectedDateChanged="Editor_DateChanged" automation:AutomationProperties.Name="Accounting date"/>
                                                 </StackPanel>
                                             </UniformGrid>
                                         </StackPanel>
-                                    </ScrollViewer>
-                                </TabItem>
-                                <TabItem Header="Invoice lines">
-                                    <Grid Margin="15">
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="*"/>
-                                        </Grid.RowDefinitions>
-                                        <WrapPanel x:Name="LineActions" Margin="0,0,0,6">
-                                            <Button Content="Add product" Style="{StaticResource Action}" Click="AddLine_Click" Margin="0,0,7,6"/>
-                                            <Button Content="Catalog" Style="{StaticResource Quiet}" Click="Catalog_Click" Margin="0,0,7,6"/>
-                                            <Button Content="Add section" Style="{StaticResource Secondary}" Click="AddSection_Click" Margin="0,0,7,6"/>
-                                            <Button Content="Add note" Style="{StaticResource Secondary}" Click="AddNote_Click" Margin="0,0,7,6"/>
-                                            <Button Content="Edit selected" Style="{StaticResource Quiet}" Click="EditLine_Click" Margin="0,0,7,6"/>
-                                            <Button Content="Remove selected" Style="{StaticResource Quiet}" Click="RemoveLine_Click" Margin="0,0,7,6"/>
-                                        </WrapPanel>
-                                        <DataGrid x:Name="LinesGrid" Grid.Row="1" Style="{StaticResource Table}" IsReadOnly="True"
-                                                  CanUserSortColumns="False" MouseDoubleClick="Lines_DoubleClick"
-                                                  HorizontalScrollBarVisibility="Auto" automation:AutomationProperties.Name="Invoice lines">
-                                            <DataGrid.Columns>
-                                                <DataGridTextColumn Header="No." Binding="{Binding Number}" Width="45"/>
-                                                <DataGridTextColumn Header="Product / text" Binding="{Binding Product}" Width="2*" MinWidth="150"
-                                                                    ElementStyle="{StaticResource InvoiceLineText}"/>
-                                                <DataGridTextColumn Header="HS code" Binding="{Binding Line.HsCode}" Width="91"/>
-                                                <DataGridTextColumn Header="Sale type" Binding="{Binding Line.SaleType}" Width="*" MinWidth="115"
-                                                                    ElementStyle="{StaticResource InvoiceLineText}"/>
-                                                <DataGridTextColumn Header="UOM" Binding="{Binding Line.Uom}" Width="64"
-                                                                    ElementStyle="{StaticResource InvoiceLineText}"/>
-                                                <DataGridTextColumn Header="FBR qty" Binding="{Binding Quantity}" Width="75"/>
-                                                <DataGridTextColumn Header="Taxes" Binding="{Binding Tax}" Width="62"/>
-                                                <DataGridTextColumn Header="Unit price" Binding="{Binding UnitPrice}" Width="88"/>
-                                                <DataGridTextColumn Header="Discount" Binding="{Binding Discount}" Width="84"/>
-                                                <DataGridTextColumn Header="Amount" Binding="{Binding Amount}" Width="88"/>
-                                            </DataGrid.Columns>
-                                        </DataGrid>
-                                        <TextBlock x:Name="EmptyLines" Grid.Row="1" Text="Add a product to start this invoice." Foreground="{StaticResource Muted}"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
-                                    </Grid>
-                                </TabItem>
-                                <TabItem Header="Other info">
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                        <StackPanel Style="{StaticResource EditorForm}">
-                                            <TextBlock Text="Delivery and references" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
-                                            <UniformGrid Columns="2">
-                                                <StackPanel Margin="0,0,14,14">
-                                                    <TextBlock Text="PO number" Style="{StaticResource FieldLabel}"/>
-                                                    <TextBox x:Name="PurchaseOrderBox" Style="{StaticResource Input}" MaxLength="100"
-                                                             automation:AutomationProperties.Name="PO number" TextChanged="Editor_TextChanged"/>
-                                                </StackPanel>
-                                                <StackPanel Margin="0,0,0,14">
-                                                    <TextBlock Text="Delivery challan" Style="{StaticResource FieldLabel}"/>
-                                                    <TextBox x:Name="DeliveryChallanBox" Style="{StaticResource Input}" MaxLength="100"
-                                                             automation:AutomationProperties.Name="Delivery challan" TextChanged="Editor_TextChanged"/>
-                                                </StackPanel>
-                                                <StackPanel Margin="0,0,14,14">
-                                                    <TextBlock Text="GRN" Style="{StaticResource FieldLabel}"/>
-                                                    <TextBox x:Name="GoodsReceiptBox" Style="{StaticResource Input}" MaxLength="100"
-                                                             automation:AutomationProperties.Name="Goods receipt number" TextChanged="Editor_TextChanged"/>
-                                                </StackPanel>
-                                                <StackPanel Margin="0,0,0,14">
-                                                    <TextBlock Text="Make" Style="{StaticResource FieldLabel}"/>
-                                                    <TextBox x:Name="MakeBox" Style="{StaticResource Input}" MaxLength="120"
-                                                             automation:AutomationProperties.Name="Make" TextChanged="Editor_TextChanged"/>
-                                                </StackPanel>
-                                                <StackPanel Margin="0,0,14,14">
-                                                    <TextBlock Text="Vehicle number" Style="{StaticResource FieldLabel}"/>
-                                                    <TextBox x:Name="VehicleNumberBox" Style="{StaticResource Input}" MaxLength="40"
-                                                             automation:AutomationProperties.Name="Vehicle number" TextChanged="Editor_TextChanged"/>
-                                                </StackPanel>
-                                                <StackPanel Margin="0,0,0,14">
-                                                    <TextBlock Text="Advance tax (PKR)" Style="{StaticResource FieldLabel}"/>
-                                                    <TextBox x:Name="AdvanceTaxBox" Style="{StaticResource Input}" MaxLength="24"
-                                                             automation:AutomationProperties.Name="Advance tax" TextChanged="Editor_TextChanged"/>
-                                                </StackPanel>
-                                            </UniformGrid>
-                                            <TextBlock Text="Terms and conditions" Style="{StaticResource FieldLabel}"/>
-                                            <TextBox x:Name="TermsBox" Style="{StaticResource Input}" Height="83" MaxLength="4000"
-                                                     AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Padding="11,8" VerticalContentAlignment="Top"
-                                                     TextWrapping="Wrap" automation:AutomationProperties.Name="Terms and conditions" TextChanged="Editor_TextChanged"/>
+                                    </TabItem>
+                                    <TabItem Header="FBR">
+                                        <StackPanel Margin="0,12,12,8">
+                                            <DockPanel>
+                                                <Button x:Name="SandboxButton" DockPanel.Dock="Right" Content="Validate in sandbox" Style="{StaticResource Quiet}" Click="Sandbox_Click"/>
+                                                <TextBlock x:Name="FbrSummary" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                            <TextBlock Text="FBR invoice number    —     •     Data posted    No     •     Sandbox checks do not file invoices." TextWrapping="Wrap" Margin="0,8"/>
+                                            <TextBlock Text="FBR request" Style="{StaticResource FieldLabel}"/>
+                                            <TextBox x:Name="FbrRequest" IsReadOnly="True" MaxHeight="132" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Style="{StaticResource Input}"/>
+                                            <TextBlock Text="FBR response" Style="{StaticResource FieldLabel}" Margin="0,8,0,0"/>
+                                            <TextBox x:Name="FbrResponse" IsReadOnly="True" MaxHeight="132" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Style="{StaticResource Input}"/>
                                         </StackPanel>
-                                    </ScrollViewer>
-                                </TabItem>
-                                <TabItem Header="FBR">
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                                        <StackPanel Style="{StaticResource EditorForm}">
-                                            <TextBlock Text="Customer tax details" Style="{StaticResource SectionTitle}" Margin="0,0,0,16"/>
-                                            <Border Background="{StaticResource Mint}" CornerRadius="9" Padding="12,9" Margin="0,0,14,16">
-                                                <StackPanel>
-                                                    <TextBlock Text="FBR submission pending integration" FontWeight="SemiBold" Foreground="{StaticResource Teal}"/>
-                                                    <TextBlock Text="Capture customer tax details here. Product classification and sales tax rates are on Invoice lines."
-                                                               TextWrapping="Wrap" Foreground="{StaticResource Ink}" Margin="0,4,0,0"/>
-                                                </StackPanel>
-                                            </Border>
-                                            <UniformGrid Columns="2">
-                                                <StackPanel Margin="0,0,14,14">
-                                                    <TextBlock Text="Customer tax ID (NTN / CNIC)" Style="{StaticResource FieldLabel}"/>
-                                                    <TextBox x:Name="BuyerTaxIdBox" Style="{StaticResource Input}" MaxLength="40"
-                                                             automation:AutomationProperties.Name="Customer tax ID" TextChanged="Editor_TextChanged"/>
-                                                </StackPanel>
-                                                <StackPanel Margin="0,0,0,14">
-                                                    <TextBlock Text="Registration type" Style="{StaticResource FieldLabel}"/>
-                                                    <ComboBox x:Name="RegistrationBox" Style="{StaticResource Select}" SelectedIndex="0"
-                                                              automation:AutomationProperties.Name="Customer registration type" SelectionChanged="Editor_DateChanged">
-                                                        <ComboBoxItem Content="Unspecified"/>
-                                                        <ComboBoxItem Content="Registered"/>
-                                                        <ComboBoxItem Content="Unregistered"/>
-                                                    </ComboBox>
-                                                </StackPanel>
-                                                <StackPanel Margin="0,0,14,14">
-                                                    <TextBlock Text="Customer province" Style="{StaticResource FieldLabel}"/>
-                                                    <TextBox x:Name="BuyerProvinceBox" Style="{StaticResource Input}" MaxLength="80"
-                                                             automation:AutomationProperties.Name="Customer province" TextChanged="Editor_TextChanged"/>
-                                                </StackPanel>
-                                                <StackPanel Margin="0,0,0,14">
-                                                    <TextBlock Text="Customer address" Style="{StaticResource FieldLabel}"/>
-                                                    <TextBox x:Name="BuyerAddressBox" Style="{StaticResource Input}" MaxLength="500"
-                                                             automation:AutomationProperties.Name="Customer address" TextChanged="Editor_TextChanged"/>
-                                                </StackPanel>
-                                            </UniformGrid>
-                                        </StackPanel>
-                                    </ScrollViewer>
-                                </TabItem>                            </TabControl>
+                                    </TabItem>
+                                </TabControl>
+                                <UniformGrid Columns="2">
+                                    <StackPanel Margin="0,0,12,9">
+                                        <TextBlock Text="Advance tax" Style="{StaticResource FieldLabel}"/>
+                                        <ComboBox x:Name="AdvanceChoiceBox" Style="{StaticResource Select}" SelectionChanged="Editor_DateChanged" automation:AutomationProperties.Name="Advance tax"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,12,9">
+                                        <TextBlock Text="Advance tax (PKR) · Rate applied before sales tax" TextWrapping="Wrap" Style="{StaticResource FieldLabel}"/>
+                                        <TextBox x:Name="AdvanceTaxBox" MaxLength="24" Style="{StaticResource Input}" TextChanged="Editor_TextChanged" automation:AutomationProperties.Name="Advance tax (PKR)"/>
+                                    </StackPanel>
+                                </UniformGrid>
+                                <TextBlock Text="Terms and conditions" Style="{StaticResource FieldLabel}"/>
+                                <TextBox x:Name="TermsBox" Style="{StaticResource Input}" Height="80" MaxLength="4000" Margin="0,0,12,0"
+                                AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Padding="11,8" VerticalContentAlignment="Top"
+                                TextWrapping="Wrap" automation:AutomationProperties.Name="Terms and conditions" TextChanged="Editor_TextChanged"/>
+                            </StackPanel>
                         </Border>
+                    </ScrollViewer>
                         <Border Grid.Row="2" Background="{StaticResource Pine}" Padding="14,12" CornerRadius="13" Margin="0,11,0,0">
                             <UniformGrid Columns="4">
                                 <StackPanel Margin="8,1">
@@ -580,6 +617,8 @@
                     </Grid>
 
                     <local:TodoView x:Name="TodoPane" Visibility="Collapsed"/>
+                    <local:SetupView x:Name="SetupPane" Visibility="Collapsed"/>
+                    <local:ContactsView x:Name="ContactsPane" Visibility="Collapsed"/>
                     <local:WorkspaceModuleView x:Name="ModulePane" Visibility="Collapsed"/>
                     <Grid x:Name="AdminView" Visibility="Collapsed">
                         <Grid.RowDefinitions>

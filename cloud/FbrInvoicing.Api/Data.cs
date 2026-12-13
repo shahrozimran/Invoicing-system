@@ -39,6 +39,9 @@ internal sealed class InvoiceDraft
     public required string CreationFingerprint { get; init; }
     public Guid Revision { get; set; } = Guid.NewGuid();
     public required string BuyerName { get; set; }
+    public string Register { get; set; } = "invoices";
+    public bool Archived { get; set; }
+    public Guid? BuyerContactId { get; set; }
     public required DateOnly InvoiceDate { get; set; }
     public string? CustomerReference { get; set; }
     public required string LinesJson { get; set; }
@@ -61,6 +64,10 @@ internal sealed class InvoicingDb(DbContextOptions<InvoicingDb> options) : DbCon
     public DbSet<PersonalTodo> TodoItems => Set<PersonalTodo>();
     public DbSet<TodoAttachmentRow> TodoAttachments => Set<TodoAttachmentRow>();
     public DbSet<CompanyMessage> CompanyMessages => Set<CompanyMessage>();
+    public DbSet<InvoiceActivity> InvoiceActivities => Set<InvoiceActivity>();
+    public DbSet<SandboxAttempt> SandboxAttempts => Set<SandboxAttempt>();
+    public DbSet<InvoiceSetting> InvoiceSettings => Set<InvoiceSetting>();
+    public DbSet<ContactRecord> Contacts => Set<ContactRecord>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -91,6 +98,36 @@ internal sealed class InvoicingDb(DbContextOptions<InvoicingDb> options) : DbCon
         draft.Property(x => x.DetailsJson).HasColumnType("jsonb");
         draft.Property(x => x.PreTaxTotal).HasPrecision(20, 2);
         draft.Property(x => x.SalesTaxTotal).HasPrecision(20, 2);
+        draft.HasOne<ContactRecord>().WithMany().HasForeignKey(x => new { x.CompanyId, Id = x.BuyerContactId })
+            .OnDelete(DeleteBehavior.Restrict);
+
+        draft.Property(x => x.Register).HasMaxLength(16).HasDefaultValue("invoices");
+        var activity = model.Entity<InvoiceActivity>();
+        activity.HasKey(x => new { x.CompanyId, x.Id }).HasName("pk_invoice_activity");
+        activity.HasOne<InvoiceDraft>().WithMany().HasForeignKey(x => new { x.CompanyId, x.InvoiceId }).OnDelete(DeleteBehavior.Restrict);
+        activity.HasIndex(x => new { x.CompanyId, x.InvoiceId, x.Created });
+
+        var attempt = model.Entity<SandboxAttempt>();
+        attempt.HasKey(x => new { x.CompanyId, x.Id });
+        attempt.HasOne<InvoiceDraft>().WithMany().HasForeignKey(x => new { x.CompanyId, x.InvoiceId }).OnDelete(DeleteBehavior.Restrict);
+        attempt.HasIndex(x => new { x.CompanyId, x.InvoiceId, x.Created });
+
+        var setting = model.Entity<InvoiceSetting>();
+        setting.HasKey(x => new { x.CompanyId, x.Id }).HasName("pk_invoice_setting");
+        setting.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+        setting.HasIndex(x => new { x.CompanyId, x.Kind });
+        setting.Property(x => x.Revision).IsConcurrencyToken();
+        setting.Property(x => x.Data).HasColumnType("jsonb");
+        var contact = model.Entity<ContactRecord>();
+        contact.HasKey(x => new { x.CompanyId, x.Id }).HasName("pk_contact");
+        contact.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+        contact.HasIndex(x => new { x.CompanyId, x.Archived, x.Name, x.Id });
+        contact.Property(x => x.Revision).IsConcurrencyToken();
+        contact.Property(x => x.CreationFingerprint).HasMaxLength(64);
+        contact.Property(x => x.Name).HasMaxLength(160);
+        contact.Property(x => x.FieldsJson).HasColumnType("jsonb");
+        contact.Property(x => x.FbrStatlStatus).HasMaxLength(80);
+        contact.Property(x => x.FbrStatlStatusCode).HasMaxLength(24);
 
         var stage = model.Entity<PersonalTodoStage>();
         stage.HasKey(x => new { x.OwnerId, x.Id });

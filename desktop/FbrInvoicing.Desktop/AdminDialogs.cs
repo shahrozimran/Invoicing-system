@@ -77,7 +77,7 @@ internal static class AdminDialogs
         return dialog.ShowDialog() == true;
     }
 
-    internal static (Window Window, StackPanel Panel) CreateDialog(Window owner, string title, double width = 420)
+    internal static (Window Window, StackPanel Panel) CreateDialog(Window owner, string title, double width = 420, bool scrollContent = true)
     {
         var panel = new StackPanel { Margin = new Thickness(25) };
         panel.Children.Add(new TextBlock
@@ -101,10 +101,10 @@ internal static class AdminDialogs
             FontFamily = owner.FontFamily,
             FontSize = owner.FontSize,
             MaxHeight = SystemParameters.WorkArea.Height,
-            Content = new ScrollViewer
+            Content = scrollContent ? new ScrollViewer
             {
                 Content = panel, Background = (Brush)owner.FindResource("Surface"), VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-            },
+            } : null,
             UseLayoutRounding = true
         };
         return (dialog, panel);

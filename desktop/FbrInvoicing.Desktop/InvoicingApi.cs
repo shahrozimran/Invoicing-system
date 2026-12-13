@@ -35,13 +35,17 @@ internal sealed class InvoicingApi : IDisposable
         }
     }
 
-    public Task<DraftPage> ListDraftsAsync(int offset, string? query = null, string? status = null)
+    public Task<DraftPage> ListDraftsAsync(int offset, string? query = null, string? status = null, Guid? contactId = null, string? register = "invoices", bool archived = false)
     {
-        var path = $"invoices/drafts?limit=50&offset={offset}";
+        var path = $"invoices/drafts?limit=50&offset={offset}&archived={archived}";
+        if (register is not null)
+            path += $"&register={register}";
         if (query is not null)
             path += $"&q={Uri.EscapeDataString(query)}";
         if (status is not null)
             path += $"&status={Uri.EscapeDataString(status)}";
+        if (contactId is { } id)
+            path += $"&contactId={id}";
         return SendAsync<DraftPage>(HttpMethod.Get, path);
     }
 
@@ -57,8 +61,43 @@ internal sealed class InvoicingApi : IDisposable
     public Task<DraftDetails> ConfirmDraftAsync(Guid id, Guid expectedRevision) =>
         SendAsync<DraftDetails>(HttpMethod.Post, $"invoices/drafts/{id}/confirm", new { expectedRevision });
 
-    public Task<InvoiceLookups> ListInvoiceLookupsAsync() =>
-        SendAsync<InvoiceLookups>(HttpMethod.Get, "invoices/lookups");
+    public Task<InvoiceFeed> FeedAsync(Guid id) => SendAsync<InvoiceFeed>(HttpMethod.Get, $"invoices/drafts/{id}/feed");
+    public Task<byte[]> InvoiceFileAsync(Guid id, Guid key) => SendAsync<byte[]>(HttpMethod.Get, $"invoices/drafts/{id}/feed/{key}");
+    public Task<InvoiceFeed> PostAsync(Guid id, Guid key, InvoiceUpdate update) =>
+        SendAsync<InvoiceFeed>(HttpMethod.Put, $"invoices/drafts/{id}/feed/{key}", update);
+
+    public Task<SandboxHistory> HistoryAsync(Guid id) =>
+        SendAsync<SandboxHistory>(HttpMethod.Get, $"invoices/drafts/{id}/sandbox");
+    public Task<SandboxHistory> ValidateAsync(Guid id, Guid expectedRevision) =>
+        SendAsync<SandboxHistory>(HttpMethod.Post, $"invoices/drafts/{id}/sandbox", new { expectedRevision });
+
+    public Task<SetupEntry[]> SetupAsync() => SendAsync<SetupEntry[]>(HttpMethod.Get, "invoices/setup");
+    public Task<SetupEntry> SaveSettingAsync(SetupEntry entry) =>
+        SendAsync<SetupEntry>(HttpMethod.Put, $"invoices/setup/{entry.Id}", entry);
+    public Task<ReferenceItem[]> ReferencesAsync(ReferenceRequest request) =>
+        SendAsync<ReferenceItem[]>(HttpMethod.Post, "invoices/references", request);
+    public Task<DraftDetails> ArchiveAsync(DraftSummary row) =>
+        SendAsync<DraftDetails>(HttpMethod.Put, $"invoices/drafts/{row.Id}/archive",
+            new { expectedRevision = row.Revision, archived = !row.Archived });
+
+    public Task<ContactPage> ListContactsAsync(int offset = 0, string? query = null, string? type = null, bool archived = false)
+    {
+        var path = $"contacts?limit=48&offset={offset}&archived={archived}";
+        if (query is not null)
+            path += $"&q={Uri.EscapeDataString(query)}";
+        if (type is not null)
+            path += $"&type={Uri.EscapeDataString(type)}";
+        return SendAsync<ContactPage>(HttpMethod.Get, path);
+    }
+
+    public Task<ContactEntry> GetContactAsync(Guid id) =>
+        SendAsync<ContactEntry>(HttpMethod.Get, $"contacts/{id}");
+
+    public Task<ContactEntry> SaveContactAsync(Guid id, ContactSave contact) =>
+        SendAsync<ContactEntry>(HttpMethod.Put, $"contacts/{id}", contact);
+
+    public Task<ContactEntry> LookupContactAsync(Guid id, Guid expectedRevision, string kind) =>
+        SendAsync<ContactEntry>(HttpMethod.Post, $"contacts/{id}/fbr/{kind}", new { expectedRevision });
 
     public Task<TodoWorkspace> GetTodoAsync() => SendAsync<TodoWorkspace>(HttpMethod.Get, "todo?includeDeleted=true");
 
@@ -82,8 +121,8 @@ internal sealed class InvoicingApi : IDisposable
     public Task<TodoStage> AddTodoStageAsync(Guid id, string name) =>
         SendAsync<TodoStage>(HttpMethod.Put, $"todo/stages/{id}", new { name });
 
-    public Task<WorkspaceReport> GetWorkspaceReportAsync(string kind) =>
-        SendAsync<WorkspaceReport>(HttpMethod.Get, $"workspace/reports/{Uri.EscapeDataString(kind)}");
+    public Task<WorkspaceReport> GetWorkspaceReportAsync(string kind, string filters = "") =>
+        SendAsync<WorkspaceReport>(HttpMethod.Get, $"workspace/reports/{Uri.EscapeDataString(kind)}{filters}");
 
     public Task<WorkspaceMessage[]> GetWorkspaceMessagesAsync() =>
         SendAsync<WorkspaceMessage[]>(HttpMethod.Get, "workspace/messages");
@@ -182,11 +221,16 @@ internal sealed record Session(Guid Id, string UserId, string DisplayName, strin
 }
 
 internal sealed record DraftSummary(Guid Id, Guid Revision, string BuyerName, DateOnly InvoiceDate,
-    string? CustomerReference, decimal PreTaxTotal, DateTimeOffset UpdatedAt, decimal SalesTaxTotal, DateTimeOffset? ConfirmedAt)
+    string? CustomerReference, decimal PreTaxTotal, DateTimeOffset UpdatedAt, decimal SalesTaxTotal, DateTimeOffset? ConfirmedAt,
+    string Register, bool Archived, string? PurchaseOrderNumber, string? DeliveryChallan, DateOnly? DueDate, decimal Discount, string FbrStatus)
 {
+    public string Number => Id.ToString("N")[..12].ToUpperInvariant();
+    public decimal Total => PreTaxTotal + SalesTaxTotal;
+    public string FbrNumber => "—";
     public string Status => ConfirmedAt is null ? "Draft" : "Confirmed";
 }
 internal sealed record DraftPage(DraftSummary[] Items, bool HasMore);
+internal sealed record SandboxHistory(string Status, string Request, string Response, int Count);
 internal sealed record DraftDetails(Guid Id, Guid CompanyId, Guid Revision, string BuyerName, DateOnly InvoiceDate,
     string? CustomerReference, decimal PreTaxTotal, DraftLine[] Lines, DateTimeOffset UpdatedAt,
-    InvoiceDetails? Details, decimal SalesTaxTotal, DateTimeOffset? ConfirmedAt);
+    InvoiceDetails? Details, decimal SalesTaxTotal, DateTimeOffset? ConfirmedAt, Guid? BuyerContactId = null, string Register = "invoices", bool Archived = false);

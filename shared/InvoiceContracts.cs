@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace FbrInvoicing;
 
 internal sealed record DraftInput(string BuyerName, DateOnly InvoiceDate, string? CustomerReference, DraftLine?[] Lines,
-    InvoiceDetails? Details = null);
+    InvoiceDetails? Details = null, Guid? BuyerContactId = null);
 
 internal sealed record InvoiceDetails
 {
@@ -19,6 +19,7 @@ internal sealed record InvoiceDetails
     public string? PaymentTerms { get; init; }
     public string? TermsAndConditions { get; init; }
     public decimal AdvanceTax { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public InvoiceInfo? Other { get; init; }
 }
 
 internal sealed record DraftLine(
@@ -27,7 +28,8 @@ internal sealed record DraftLine(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SaleType = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Uom = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? TaxRate = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Kind = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string>? Options = null)
 {
     public const string Section = "Section";
     public const string Note = "Note";
@@ -51,9 +53,12 @@ internal sealed record DraftLine(
         var hsCode = Clean(HsCode);
         var saleType = Clean(SaleType);
         var uom = Clean(Uom);
-        if (hsCode?.Length > 24 || saleType?.Length > 160 || uom?.Length > 80 || ValueExcludingTax < 0)
+        if (!InvoiceSetup.ValidOptions(Options) || hsCode?.Length > 24 || saleType?.Length > 160 || uom?.Length > 80 || ValueExcludingTax < 0)
             return null;
-        return this with { Description = description, HsCode = hsCode, SaleType = saleType, Uom = uom };
+        var discount = Options?.GetValueOrDefault("Discount %") is { } percent
+            ? Round(Round(Quantity * UnitPrice) * decimal.Parse(percent, System.Globalization.CultureInfo.InvariantCulture) / 100)
+            : Discount;
+        return this with { Description = description, HsCode = hsCode, SaleType = saleType, Uom = uom, Discount = discount };
     }
 
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -61,9 +66,15 @@ internal sealed record DraftLine(
     private static decimal Round(decimal amount) => decimal.Round(amount, 2, MidpointRounding.AwayFromZero);
 }
 
-internal sealed record CustomerSuggestion(string Name, string? TaxId, string? RegistrationType, string? Province, string? Address)
+internal sealed record CustomerSuggestion(string Name, string? TaxId, string? RegistrationType, string? Province, string? Address,
+    Guid? ContactId = null, string? PaymentTerms = null, string? TermsAndConditions = null, decimal DiscountPercent = 0, string? AdvanceTax = null, string? FurtherTax = null, string? PaymentMethod = null,
+    string? FiscalPosition = null, string? Salesperson = null)
 {
     [JsonIgnore] public string Label => TaxId is null ? Name : $"{Name} · {TaxId}";
 }
 
 internal sealed record InvoiceLookups(CustomerSuggestion[] Customers, DraftLine[] Products);
+
+internal sealed record InvoiceUpdate(string Kind, string Body, DateOnly? Due = null, byte[]? File = null);
+internal sealed record InvoiceEvent(Guid Id, string Kind, string Body, string Author, DateTimeOffset Created, DateOnly? Due);
+internal sealed record InvoiceFeed(InvoiceEvent[] Events, string[] Followers, bool Following);

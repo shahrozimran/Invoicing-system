@@ -4,6 +4,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
         <DockPanel Margin="0,0,0,16">
@@ -14,7 +15,33 @@
                 <TextBlock x:Name="PageSummary" Foreground="{StaticResource Muted}" Margin="0,5,0,0" TextWrapping="Wrap"/>
             </StackPanel>
         </DockPanel>
-        <Border Grid.Row="1" Style="{StaticResource Card}">
+        <WrapPanel x:Name="Filters" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,10">
+            <StackPanel Margin="0,0,8,6">
+                <TextBlock Text="Start date" Style="{StaticResource FieldLabel}"/>
+                <DatePicker x:Name="StartDate" Style="{StaticResource InvoiceDate}" Width="138"/>
+            </StackPanel>
+            <StackPanel Margin="0,0,8,6">
+                <TextBlock Text="End date" Style="{StaticResource FieldLabel}"/>
+                <DatePicker x:Name="EndDate" Style="{StaticResource InvoiceDate}" Width="138"/>
+            </StackPanel>
+            <StackPanel x:Name="HsFilter" Margin="0,0,8,6">
+                <TextBlock Text="HS code" Style="{StaticResource FieldLabel}"/>
+                <TextBox x:Name="Hs" Width="108" Style="{StaticResource Input}" MaxLength="100"/>
+            </StackPanel>
+            <StackPanel x:Name="BrandFilter" Margin="0,0,8,6">
+                <TextBlock Text="Brand" Style="{StaticResource FieldLabel}"/>
+                <TextBox x:Name="Brand" Width="116" Style="{StaticResource Input}" MaxLength="250"/>
+            </StackPanel>
+            <StackPanel x:Name="StatusFilter" Margin="0,0,8,6">
+                <TextBlock Text="FBR status" Style="{StaticResource FieldLabel}"/>
+                <ComboBox x:Name="FbrStatus" Width="149" Style="{StaticResource Select}"/>
+            </StackPanel>
+            <CheckBox x:Name="Details" Content="Detailed" Margin="4,14,10,0" VerticalAlignment="Center"/>
+            <Button Content="Apply" Style="{StaticResource Action}" Click="Refresh_Click" Margin="0,18,8,4"/>
+            <Button Content="Excel" Style="{StaticResource Quiet}" Click="Excel_Click" Margin="0,18,8,4"/>
+            <Button Content="Print / PDF" Style="{StaticResource Quiet}" Click="Print_Click" Margin="0,18,0,4"/>
+        </WrapPanel>
+        <Border Grid.Row="2" Style="{StaticResource Card}">
             <Grid>
                 <Grid x:Name="DataPanel" Visibility="Collapsed">
                     <DataGrid x:Name="ReportGrid" Style="{StaticResource Table}" IsReadOnly="True" CanUserSortColumns="False"

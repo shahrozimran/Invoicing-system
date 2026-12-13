@@ -21,6 +21,22 @@ var connectionString = builder.Configuration.GetConnectionString("Invoicing")
 builder.Services.AddDbContext<InvoicingDb>(options => options.UseNpgsql(connectionString));
 builder.Services.AddScoped<IPasswordHasher<Account>, PasswordHasher<Account>>();
 builder.Services.AddAuthorization();
+builder.Services.AddHttpClient<SandboxValidator>(http =>
+{
+    http.Timeout = TimeSpan.FromSeconds(8);
+    http.MaxResponseContentBufferSize = 256 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+builder.Services.AddHttpClient<FbrReferences>(http =>
+{
+    http.Timeout = TimeSpan.FromSeconds(10);
+    http.MaxResponseContentBufferSize = 16 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
+builder.Services.AddHttpClient<FbrContactLookup>(http =>
+{
+    http.Timeout = TimeSpan.FromSeconds(8);
+    http.MaxResponseContentBufferSize = 32 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
 
 if (developmentLogin)
 {
@@ -101,6 +117,8 @@ var api = app.MapGroup("/api/v1").RequireAuthorization().AddEndpointFilter<Accou
 api.MapGet("/session", (HttpContext context) => Results.Ok(AccountEndpoints.View(context.GetAccount())));
 api.MapAccountAdministration(developmentLogin);
 api.MapInvoiceDrafts();
+api.MapContacts();
+api.MapInvoiceSetup();
 api.MapTodo();
 api.MapWorkspace();
 

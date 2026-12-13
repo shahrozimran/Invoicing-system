@@ -14,15 +14,21 @@ internal static class InvoiceEndpoints
     {
         var drafts = api.MapGroup("/invoices/drafts");
         drafts.MapGet("", ListDrafts);
+        drafts.MapGet("/{id:guid}/feed", InvoiceActivity.List);
+        drafts.MapPut("/{id:guid}/feed/{key:guid}", InvoiceActivity.Post);
+        drafts.MapGet("/{id:guid}/feed/{key:guid}", InvoiceActivity.Download);
         drafts.MapGet("/{id:guid}", GetDraft);
         drafts.MapPost("", CreateDraft);
         drafts.MapPut("/{id:guid}", UpdateDraft);
         drafts.MapPost("/{id:guid}/confirm", ConfirmDraft);
+        drafts.MapPost("/{id:guid}/sandbox", SandboxValidator.Validate);
+        drafts.MapGet("/{id:guid}/sandbox", SandboxValidator.History);
+        drafts.MapPut("/{id:guid}/archive", Archive);
         api.MapGet("/invoices/lookups", ListLookups);
     }
 
     private static async Task<IResult> ListDrafts(
-        int? limit, int? offset, string? q, string? status, HttpContext http, InvoicingDb db, CancellationToken ct)
+        int? limit, int? offset, string? q, string? status, Guid? contactId, string? register, bool? archived, HttpContext http, InvoicingDb db, CancellationToken ct)
     {
         if (http.GetAccount().CompanyId is not Guid companyId)
             return Results.StatusCode(StatusCodes.Status403Forbidden);
@@ -33,6 +39,11 @@ internal static class InvoiceEndpoints
         if (search?.Length > 160 || status is not (null or "Draft" or "Confirmed"))
             return Results.BadRequest(new { error = "Use a search of up to 160 characters and a valid invoice status." });
         var query = CompanyDrafts(db, companyId).AsNoTracking();
+        query = query.Where(row => row.Archived == (archived == true));
+        if (register is not null)
+            query = query.Where(row => row.Register == register);
+        if (contactId.HasValue)
+            query = query.Where(invoice => invoice.BuyerContactId == contactId);
         if (status == "Draft")
             query = query.Where(invoice => invoice.ConfirmedAt == null);
         if (status == "Confirmed")
@@ -53,12 +64,24 @@ internal static class InvoiceEndpoints
             .Select(x => new
             {
                 x.Id, x.Revision, x.BuyerName, x.InvoiceDate, x.CustomerReference, x.PreTaxTotal, x.UpdatedAt,
-                x.SalesTaxTotal, x.ConfirmedAt
+                x.SalesTaxTotal, x.ConfirmedAt, x.Register, x.Archived, x.LinesJson, x.DetailsJson,
+                FbrStatus = db.SandboxAttempts.Where(t => t.CompanyId == companyId && t.InvoiceId == x.Id)
+                    .OrderByDescending(t => t.Created).Select(t => t.Status).FirstOrDefault() ?? "Draft"
             })
             .ToListAsync(ct);
         return Results.Ok(new
         {
-            items = rows.Take(pageSize),
+            items = rows.Take(pageSize).Select(row =>
+            {
+                var details = ReadDetails(row.DetailsJson);
+                return new
+                {
+                    row.Id, row.Revision, row.BuyerName, row.InvoiceDate, row.CustomerReference, row.PreTaxTotal,
+                    row.UpdatedAt, row.SalesTaxTotal, row.ConfirmedAt, row.Register, row.Archived, row.FbrStatus,
+                    details?.PurchaseOrderNumber, details?.DeliveryChallan, details?.Other?.DueDate,
+                    discount = ReadLines(row.LinesJson).Sum(line => line.Discount)
+                };
+            }),
             hasMore = rows.Count > pageSize
         });
     }
@@ -87,6 +110,8 @@ internal static class InvoiceEndpoints
         var existing = await FindDraftAsync(db, companyId, input.RequestId, ct);
         if (existing is not null)
             return Replay(existing, fingerprint);
+        if (!await ValidBuyer(db, companyId, values.BuyerContactId, values.BuyerName, values.Details, ct))
+            return InvalidContact();
 
         var now = DatabaseTimestamp();
         var invoice = new InvoiceDraft
@@ -95,6 +120,8 @@ internal static class InvoiceEndpoints
             Id = input.RequestId,
             CreationFingerprint = fingerprint,
             BuyerName = values.BuyerName,
+            BuyerContactId = values.BuyerContactId,
+            Register = values.Details?.Other?.Register ?? "invoices",
             InvoiceDate = values.InvoiceDate,
             CustomerReference = values.CustomerReference,
             LinesJson = JsonSerializer.Serialize(values.Lines, Json),
@@ -138,8 +165,12 @@ internal static class InvoiceEndpoints
             return StaleDraft(invoice.Revision);
         if (invoice.ConfirmedAt is not null)
             return Results.Conflict(new { error = "This confirmed invoice is read-only." });
+        if (invoice.Archived || !await ValidBuyer(db, companyId, values.BuyerContactId, values.BuyerName, values.Details, ct))
+            return InvalidContact();
 
         invoice.BuyerName = values.BuyerName;
+        invoice.BuyerContactId = values.BuyerContactId;
+        invoice.Register = values.Details?.Other?.Register ?? "invoices";
         invoice.InvoiceDate = values.InvoiceDate;
         invoice.CustomerReference = values.CustomerReference;
         invoice.LinesJson = JsonSerializer.Serialize(values.Lines, Json);
@@ -163,6 +194,8 @@ internal static class InvoiceEndpoints
             return Results.NotFound();
         if (invoice.ConfirmedAt is not null)
             return Results.Ok(View(invoice));
+        if (invoice.Archived || !await ValidBuyer(db, companyId, invoice.BuyerContactId, invoice.BuyerName, ReadDetails(invoice.DetailsJson), ct))
+            return InvalidContact();
         if (invoice.Revision != input.ExpectedRevision)
             return StaleDraft(invoice.Revision);
         if (ReadLines(invoice.LinesJson).Any(line => line.Kind is null
@@ -198,24 +231,37 @@ internal static class InvoiceEndpoints
         var account = http.GetAccount();
         if (!CanWrite(account) || account.CompanyId is not Guid companyId)
             return Results.StatusCode(StatusCodes.Status403Forbidden);
-        var recent = await CompanyDrafts(db, companyId).AsNoTracking()
-            .OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id).Take(100)
-            .Select(x => new { x.BuyerName, x.DetailsJson, x.LinesJson }).ToListAsync(ct);
-        var customers = recent.Select(row =>
-            {
-                var details = ReadDetails(row.DetailsJson);
-                return new CustomerSuggestion(row.BuyerName, details?.BuyerTaxId, details?.BuyerRegistrationType,
-                    details?.BuyerProvince, details?.BuyerAddress);
-            })
-            .DistinctBy(customer => (customer.Name.ToUpperInvariant(), customer.TaxId?.ToUpperInvariant()))
-            .ToArray();
-        var products = recent.SelectMany(row => ReadLines(row.LinesJson))
-            .Where(line => line.Kind is null)
-            .DistinctBy(line => (line.Description.ToUpperInvariant(), line.HsCode, line.SaleType, line.Uom, line.TaxRate))
-            .Take(200)
-            .ToArray();
-        return Results.Ok(new InvoiceLookups(customers, products));
+        var contacts = await db.Contacts.AsNoTracking().Where(x => x.CompanyId == companyId && !x.Archived)
+            .OrderBy(x => x.Name).Select(x => new { x.Id, x.FieldsJson }).ToListAsync(ct);
+        var customers = contacts.Select(row =>
+        {
+            var fields = ContactEndpoints.ReadFields(row.FieldsJson);
+            var address = BillingAddress(fields);
+            return new CustomerSuggestion(fields.Name, fields.TaxId, fields.BuyerType, address.State ?? fields.Address.State,
+                address.FullAddress, row.Id, fields.SalesPaymentTerms, fields.TermsAndConditions, fields.DiscountPercent,
+                fields.AdvanceTax, fields.FurtherTax, fields.SalesPaymentMethod, fields.FiscalPosition, fields.Salesperson);
+        }).ToArray();
+        var products = await db.InvoiceSettings.AsNoTracking().Where(x => x.CompanyId == companyId && !x.Archived
+            && x.Kind == "Products").ToListAsync(ct);
+        return Results.Ok(new InvoiceLookups(customers, products.Select(x => x.View()).Where(x => x.Get("Sales") != "No")
+            .Select(x => x.Product(false)).ToArray()));
     }
+
+    private static async Task<IResult> Archive(Guid id, ArchiveRequest input, HttpContext http, InvoicingDb db, CancellationToken ct)
+    {
+        var account = http.GetAccount();
+        if (!CanWrite(account) || account.CompanyId is not Guid companyId)
+            return Results.Forbid();
+        var invoice = await CompanyDrafts(db, companyId).SingleOrDefaultAsync(x => x.Id == id, ct);
+        if (invoice is null)
+            return Results.NotFound();
+        if (invoice.Revision != input.ExpectedRevision)
+            return StaleDraft(invoice.Revision);
+        invoice.Archived = input.Archived;
+        return await SaveRevisionAsync(invoice, account, db, ct);
+    }
+
+    private sealed record ArchiveRequest(Guid ExpectedRevision, bool Archived);
 
     private static IQueryable<InvoiceDraft> CompanyDrafts(InvoicingDb db, Guid companyId) =>
         db.InvoiceDrafts.Where(x => x.CompanyId == companyId);
@@ -225,6 +271,28 @@ internal static class InvoiceEndpoints
 
     private static bool CanWrite(Account account) =>
         account.Role is AccountRole.InvoiceOperator or AccountRole.CompanyAdministrator;
+
+    private static ContactAddress BillingAddress(ContactFields fields) =>
+        fields.RelatedContacts.FirstOrDefault(row => row.Type == "Invoice Address")?.Address ?? fields.Address;
+
+    private static async Task<bool> ValidBuyer(InvoicingDb db, Guid companyId, Guid? id, string name, InvoiceDetails? details, CancellationToken ct)
+    {
+        if (id is null)
+            return false;
+        var json = await db.Contacts.AsNoTracking().Where(x => x.CompanyId == companyId && x.Id == id && !x.Archived)
+            .Select(x => x.FieldsJson).SingleOrDefaultAsync(ct);
+        if (json is null)
+            return false;
+        var contact = ContactEndpoints.ReadFields(json);
+        var billing = BillingAddress(contact);
+        return contact.Name == name && (details?.BuyerTaxId is null || details.BuyerTaxId == contact.TaxId)
+            && (details?.BuyerRegistrationType is null || details.BuyerRegistrationType == contact.BuyerType)
+            && (details?.BuyerProvince is null || details.BuyerProvince == DraftLine.Clean(billing.State ?? contact.Address.State))
+            && (details?.BuyerAddress is null || details.BuyerAddress == billing.FullAddress);
+    }
+
+    private static IResult InvalidContact() =>
+        Results.BadRequest(new { error = "Select an active contact from this company. If the contact changed, select it again." });
 
     private static IResult Replay(InvoiceDraft existing, string fingerprint) =>
         existing.CreationFingerprint == fingerprint
@@ -243,6 +311,9 @@ internal static class InvoiceEndpoints
         invoice.CompanyId,
         invoice.Revision,
         invoice.BuyerName,
+        invoice.BuyerContactId,
+        invoice.Register,
+        invoice.Archived,
         invoice.InvoiceDate,
         invoice.CustomerReference,
         invoice.PreTaxTotal,
@@ -280,7 +351,7 @@ internal static class InvoiceEndpoints
         if (normalized.All(line => line.Kind is not null) || !TryNormalizeDetails(input.Details, out var details))
             return null;
         return new DraftValues(buyer, input.InvoiceDate, DraftLine.Clean(reference), normalized,
-            normalized.Sum(line => line.ValueExcludingTax), details);
+            normalized.Sum(line => line.ValueExcludingTax), details, input.BuyerContactId);
     }
 
     private static bool TryNormalizeDetails(InvoiceDetails? input, out InvoiceDetails? normalized)
@@ -302,10 +373,12 @@ internal static class InvoiceEndpoints
             VehicleNumber = DraftLine.Clean(input.VehicleNumber),
             PaymentTerms = DraftLine.Clean(input.PaymentTerms),
             TermsAndConditions = DraftLine.Clean(input.TermsAndConditions),
-            AdvanceTax = input.AdvanceTax
+            AdvanceTax = input.AdvanceTax,
+            Other = input.Other
         };
-        if (details.BuyerTaxId?.Length > 40 || details.BuyerRegistrationType is not (null or "Registered" or "Unregistered")
-            || details.BuyerProvince?.Length > 80 || details.BuyerAddress?.Length > 500
+        if (details.Other?.Valid() == false || details.BuyerTaxId?.Length > 40 || (details.BuyerRegistrationType is not null
+                && !ContactOptions.BuyerTypes.Contains(details.BuyerRegistrationType))
+            || details.BuyerProvince?.Length > 80 || details.BuyerAddress?.Length > 640
             || details.PurchaseOrderNumber?.Length > 100 || details.DeliveryChallan?.Length > 100
             || details.GoodsReceiptNumber?.Length > 100 || details.Make?.Length > 120
             || details.VehicleNumber?.Length > 40 || details.PaymentTerms?.Length > 160 || details.TermsAndConditions?.Length > 4000
@@ -315,8 +388,8 @@ internal static class InvoiceEndpoints
         return true;
     }
 
-    private static DraftLine[] ReadLines(string json) => JsonSerializer.Deserialize<DraftLine[]>(json, Json) ?? [];
-    private static InvoiceDetails? ReadDetails(string? json) =>
+    internal static DraftLine[] ReadLines(string json) => JsonSerializer.Deserialize<DraftLine[]>(json, Json) ?? [];
+    internal static InvoiceDetails? ReadDetails(string? json) =>
         json is null ? null : JsonSerializer.Deserialize<InvoiceDetails>(json, Json);
     private static string? WriteDetails(InvoiceDetails? details) =>
         details is null ? null : JsonSerializer.Serialize(details, Json);
@@ -332,7 +405,8 @@ internal static class InvoiceEndpoints
     private sealed record ConfirmDraftRequest(Guid ExpectedRevision);
     private sealed record DraftValues(
         string BuyerName, DateOnly InvoiceDate, string? CustomerReference, List<DraftLine> Lines, decimal PreTaxTotal,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InvoiceDetails? Details)
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InvoiceDetails? Details,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? BuyerContactId)
     {
         [JsonIgnore] public decimal SalesTaxTotal => Lines.Sum(line => line.SalesTax);
     }

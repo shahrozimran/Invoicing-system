@@ -127,12 +127,113 @@ namespace FbrInvoicing.Api.Migrations
                     b.ToTable("CompanyMessages");
                 });
 
+            modelBuilder.Entity("FbrInvoicing.Api.ContactRecord", b =>
+                {
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Archived")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("CreationFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("FbrStatlStatus")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
+                    b.Property<string>("FbrStatlStatusCode")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<string>("FieldsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<byte[]>("Photo")
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SearchText")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("CompanyId", "Id")
+                        .HasName("pk_contact");
+
+                    b.HasIndex("CompanyId", "Archived", "Name", "Id");
+
+                    b.ToTable("Contacts");
+                });
+
+            modelBuilder.Entity("FbrInvoicing.Api.InvoiceActivity", b =>
+                {
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Author")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("Created")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("Due")
+                        .HasColumnType("date");
+
+                    b.Property<byte[]>("File")
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("CompanyId", "Id")
+                        .HasName("pk_invoice_activity");
+
+                    b.HasIndex("CompanyId", "InvoiceId", "Created");
+
+                    b.ToTable("InvoiceActivities");
+                });
+
             modelBuilder.Entity("FbrInvoicing.Api.InvoiceDraft", b =>
                 {
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Archived")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("BuyerContactId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("BuyerName")
@@ -172,6 +273,13 @@ namespace FbrInvoicing.Api.Migrations
                         .HasPrecision(20, 2)
                         .HasColumnType("numeric(20,2)");
 
+                    b.Property<string>("Register")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("invoices");
+
                     b.Property<Guid>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
@@ -189,9 +297,45 @@ namespace FbrInvoicing.Api.Migrations
                     b.HasKey("CompanyId", "Id")
                         .HasName("pk_invoice_draft");
 
+                    b.HasIndex("CompanyId", "BuyerContactId");
+
                     b.HasIndex("CompanyId", "UpdatedAt");
 
                     b.ToTable("InvoiceDrafts");
+                });
+
+            modelBuilder.Entity("FbrInvoicing.Api.InvoiceSetting", b =>
+                {
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Archived")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("ContactId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Data")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("CompanyId", "Id")
+                        .HasName("pk_invoice_setting");
+
+                    b.HasIndex("CompanyId", "Kind");
+
+                    b.ToTable("InvoiceSettings");
                 });
 
             modelBuilder.Entity("FbrInvoicing.Api.PersonalTodo", b =>
@@ -275,6 +419,46 @@ namespace FbrInvoicing.Api.Migrations
                     b.ToTable("TodoStages");
                 });
 
+            modelBuilder.Entity("FbrInvoicing.Api.SandboxAttempt", b =>
+                {
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("Created")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("InvoiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Request")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Response")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Scenario")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("CompanyId", "Id");
+
+                    b.HasIndex("CompanyId", "InvoiceId", "Created");
+
+                    b.ToTable("SandboxAttempts");
+                });
+
             modelBuilder.Entity("FbrInvoicing.Api.TodoAttachmentRow", b =>
                 {
                     b.Property<Guid>("OwnerId")
@@ -331,7 +515,39 @@ namespace FbrInvoicing.Api.Migrations
                     b.Navigation("Author");
                 });
 
+            modelBuilder.Entity("FbrInvoicing.Api.ContactRecord", b =>
+                {
+                    b.HasOne("FbrInvoicing.Api.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FbrInvoicing.Api.InvoiceActivity", b =>
+                {
+                    b.HasOne("FbrInvoicing.Api.InvoiceDraft", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId", "InvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FbrInvoicing.Api.InvoiceDraft", b =>
+                {
+                    b.HasOne("FbrInvoicing.Api.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("FbrInvoicing.Api.ContactRecord", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId", "BuyerContactId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("FbrInvoicing.Api.InvoiceSetting", b =>
                 {
                     b.HasOne("FbrInvoicing.Api.Company", null)
                         .WithMany()
@@ -354,6 +570,15 @@ namespace FbrInvoicing.Api.Migrations
                     b.HasOne("FbrInvoicing.Api.Account", null)
                         .WithMany()
                         .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FbrInvoicing.Api.SandboxAttempt", b =>
+                {
+                    b.HasOne("FbrInvoicing.Api.InvoiceDraft", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId", "InvoiceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -12,5 +12,6 @@
   <ItemGroup>
     <Compile Include="../../shared/*.cs" Link="%(Filename)%(Extension)" />
     <Resource Include="Assets/FbrInvoicing.ico" />
+    <EmbeddedResource Include="Assets/Pct2026-27.txt" />
   </ItemGroup>
 </Project>

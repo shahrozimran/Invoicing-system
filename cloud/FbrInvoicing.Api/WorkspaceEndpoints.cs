@@ -16,12 +16,20 @@ internal static class WorkspaceEndpoints
         workspace.MapPut("/messages/{id:guid}", SendMessage);
     }
 
-    private static async Task<IResult> Report(string kind, HttpContext http, InvoicingDb db, CancellationToken ct)
+    private static async Task<IResult> Report(string kind, DateOnly? start, DateOnly? end, string? hs, string? brand, string? fbrStatus, bool? detailed,
+        HttpContext http, InvoicingDb db, CancellationToken ct)
     {
         var account = http.GetAccount();
         if (account.CompanyId is not Guid companyId)
             return Results.StatusCode(StatusCodes.Status403Forbidden);
-        var invoices = db.InvoiceDrafts.AsNoTracking().Where(x => x.CompanyId == companyId);
+        var invoices = db.InvoiceDrafts.AsNoTracking().Where(x => x.CompanyId == companyId && !x.Archived && x.Register == "invoices");
+        if (start > end || hs?.Length > 100 || brand?.Length > 250 || fbrStatus is not (null or "Draft" or "Sandbox valid" or "Failed" or "Pending"))
+            return Results.BadRequest(new { error = "Check report dates, filters and FBR status." });
+        if (start.HasValue)
+            invoices = invoices.Where(x => x.InvoiceDate >= start.Value);
+        if (end.HasValue)
+            invoices = invoices.Where(x => x.InvoiceDate <= end.Value);
+        var attempts = db.SandboxAttempts.AsNoTracking().Where(t => t.CompanyId == companyId);
         switch (kind)
         {
             case "dashboard":
@@ -38,42 +46,67 @@ internal static class WorkspaceEndpoints
                     .OrderBy(x => x.DisplayName).Select(x => new { x.DisplayName, x.Role }).ToListAsync(ct);
                 return Results.Ok(new WorkspaceReport(["Name", "Workspace role"],
                     people.Select(x => new[] { x.DisplayName, RoleLabel(x.Role) }).ToArray()));
-            case "configuration":
-                return Results.Ok(new WorkspaceReport(["Setting", "Value"],
-                    [["Invoice type", "Sale invoice"], ["Default currency", "PKR"], ["FBR submission", "Pending integration"]]));
+            case "fbr-logs":
+                var history = await attempts.OrderByDescending(t => t.Created).ToListAsync(ct);
+                return Results.Ok(new WorkspaceReport(["Number", "Created on (UTC)", "Sandbox status", "Scenario ID", "FBR response"],
+                    history.Select(t => new[] { t.InvoiceId.ToString("N")[..12].ToUpperInvariant(), t.Created.ToString("u"),
+                        t.Status, t.Scenario, t.Response }).ToArray()));
             case "invoice-analysis":
-            case "fbr-sales":
-                var reportingInvoices = kind == "fbr-sales" ? invoices.Where(x => x.ConfirmedAt != null) : invoices;
+                var reportingInvoices = invoices;
                 var months = await reportingInvoices.GroupBy(x => new { x.InvoiceDate.Year, x.InvoiceDate.Month })
                     .Select(x => new { x.Key.Year, x.Key.Month, Count = x.Count(), BeforeTax = x.Sum(i => i.PreTaxTotal),
                         Tax = x.Sum(i => i.SalesTaxTotal) }).OrderByDescending(x => x.Year).ThenByDescending(x => x.Month).ToListAsync(ct);
                 return Results.Ok(new WorkspaceReport(["Month", "Invoices", "Before tax (PKR)", "Sales tax (PKR)", "Including tax (PKR)"],
                     months.Select(x => new[] { $"{x.Year:D4}-{x.Month:D2}", x.Count.ToString(), Money(x.BeforeTax),
                         Money(x.Tax), Money(x.BeforeTax + x.Tax) }).ToArray()));
+            case "fbr-sales":
             case "fbr-hs":
-                var confirmedLines = await invoices.Where(x => x.ConfirmedAt != null).Select(x => x.LinesJson).ToListAsync(ct);
-                var codeRows = confirmedLines.SelectMany(ReadLines).Where(x => x.Kind is null)
-                    .GroupBy(x => (x.HsCode, x.Uom)).OrderBy(x => x.Key.HsCode).ThenBy(x => x.Key.Uom);
-                return Results.Ok(new WorkspaceReport(["HS code", "UOM", "Quantity", "Before tax (PKR)", "Sales tax (PKR)"],
-                    codeRows.Select(x => new[] { x.Key.HsCode ?? "Unspecified", x.Key.Uom ?? "—",
-                        x.Sum(i => i.Quantity).ToString("0.####", CultureInfo.InvariantCulture), Money(x.Sum(i => i.ValueExcludingTax)),
-                        Money(x.Sum(i => i.SalesTax)) }).ToArray()));
-            case "contacts":
-            case "products":
-                var recent = await invoices.OrderByDescending(x => x.UpdatedAt).ThenBy(x => x.Id).Take(100)
-                    .Select(x => new { x.BuyerName, x.DetailsJson, x.LinesJson }).ToListAsync(ct);
-                if (kind == "contacts")
+                var sales = invoices.Where(i => i.ConfirmedAt != null).OrderByDescending(x => x.InvoiceDate).ThenBy(x => x.Id)
+                    .Select(x => new
+                    {
+                        x.Id, x.InvoiceDate, x.CustomerReference, x.BuyerName, x.DetailsJson, x.LinesJson,
+                        Status = attempts.Where(t => t.InvoiceId == x.Id).OrderByDescending(t => t.Created)
+                            .Select(t => t.Status).FirstOrDefault() ?? "Draft"
+                    });
+                if (fbrStatus is not null)
+                    sales = sales.Where(x => x.Status == fbrStatus);
+                var rows = (await sales.ToListAsync(ct)).SelectMany(x =>
                 {
-                    var customers = recent.Select(x => new { x.BuyerName, Details = x.DetailsJson is null
-                        ? null : JsonSerializer.Deserialize<InvoiceDetails>(x.DetailsJson, Json) })
-                        .DistinctBy(x => (x.BuyerName.ToUpperInvariant(), x.Details?.BuyerTaxId)).OrderBy(x => x.BuyerName);
-                    return Results.Ok(new WorkspaceReport(["Customer", "Tax ID", "Province", "Address"], customers.Select(x =>
-                        new[] { x.BuyerName, x.Details?.BuyerTaxId ?? "—", x.Details?.BuyerProvince ?? "—", x.Details?.BuyerAddress ?? "—" }).ToArray()));
-                }
-                var products = recent.SelectMany(x => ReadLines(x.LinesJson)).Where(x => x.Kind is null)
-                    .DistinctBy(x => (x.Description.ToUpperInvariant(), x.HsCode, x.Uom, x.SaleType)).OrderBy(x => x.Description);
-                return Results.Ok(new WorkspaceReport(["Product", "HS code", "UOM", "Sale type"], products.Select(x =>
-                    new[] { x.Description, x.HsCode ?? "—", x.Uom ?? "—", x.SaleType ?? "—" }).ToArray()));
+                    var details = InvoiceEndpoints.ReadDetails(x.DetailsJson);
+                    return ReadLines(x.LinesJson).Where(l => l.Kind is null
+                        && (hs is null || l.HsCode?.Contains(hs, StringComparison.OrdinalIgnoreCase) == true)
+                        && (brand is null || l.Options?.GetValueOrDefault("Brand")?.Contains(brand, StringComparison.OrdinalIgnoreCase) == true))
+                        .Select(line => (Invoice: x, Details: details, Line: line));
+                });
+                if (kind == "fbr-sales" || detailed == true)
+                    return Results.Ok(new WorkspaceReport(["Invoice date", "Number", "Customer", "NTN / CNIC", "Reference", "PO number",
+                        "Product", "Brand", "HS code", "Sale type", "UOM", "Quantity", "Unit price", "Discount", "Before tax",
+                        "GST %", "Sales tax", "Including tax", "FBR status"], rows.Select(x => new[]
+                        {
+                            x.Invoice.InvoiceDate.ToString("yyyy-MM-dd"), x.Invoice.Id.ToString("N")[..12].ToUpperInvariant(),
+                            x.Invoice.BuyerName, x.Details?.BuyerTaxId ?? "", x.Invoice.CustomerReference ?? "",
+                            x.Details?.PurchaseOrderNumber ?? "", x.Line.Description, x.Line.Options?.GetValueOrDefault("Brand") ?? "",
+                            x.Line.HsCode ?? "", x.Line.SaleType ?? "", x.Line.Uom ?? "", x.Line.Quantity.ToString("0.####", CultureInfo.InvariantCulture),
+                            Money(x.Line.UnitPrice), Money(x.Line.Discount), Money(x.Line.ValueExcludingTax),
+                            x.Line.TaxRate?.ToString("0.####", CultureInfo.InvariantCulture) ?? "", Money(x.Line.SalesTax),
+                            Money(x.Line.ValueIncludingTax), x.Invoice.Status
+                        }).ToArray()));
+                var groups = rows.Select(x => x.Line).GroupBy(x => (x.HsCode, x.Uom)).OrderBy(x => x.Key.HsCode).ThenBy(x => x.Key.Uom);
+                return Results.Ok(new WorkspaceReport(["HS code", "UOM", "Quantity", "Before tax", "Sales tax", "Including tax"],
+                    groups.Select(x => new[] { x.Key.HsCode ?? "Unspecified", x.Key.Uom ?? "—",
+                        x.Sum(i => i.Quantity).ToString("0.####", CultureInfo.InvariantCulture), Money(x.Sum(i => i.ValueExcludingTax)),
+                        Money(x.Sum(i => i.SalesTax)), Money(x.Sum(i => i.ValueIncludingTax)) }).ToArray()));
+            case "contacts":
+                var contacts = await db.Contacts.AsNoTracking().Where(x => x.CompanyId == companyId && !x.Archived)
+                    .OrderBy(x => x.Name).Select(x => x.FieldsJson).ToListAsync(ct);
+                return Results.Ok(new WorkspaceReport(["Customer", "Tax ID", "Province", "Address"],
+                    contacts.Select(ContactEndpoints.ReadFields).Select(x =>
+                        new[] { x.Name, x.TaxId ?? "—", x.Address.State ?? "—", x.Address.FullAddress ?? "—" }).ToArray()));
+            case "products":
+                var products = await db.InvoiceSettings.AsNoTracking()
+                    .Where(x => x.CompanyId == companyId && !x.Archived && x.Kind == "Products").ToListAsync(ct);
+                return Results.Ok(new WorkspaceReport(["Product", "HS code", "UOM", "Sale type"],
+                    products.Select(row => row.View()).Select(x => new[] { x.Name, x.Get("HS code"), x.Get("UOM"), x.Get("Sale type") }).ToArray()));
             default:
                 return Results.NotFound();
         }
