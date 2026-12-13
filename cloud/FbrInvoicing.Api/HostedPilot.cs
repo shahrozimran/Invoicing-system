@@ -32,6 +32,8 @@ internal static class HostedPilot
             Username = Uri.UnescapeDataString(credentials[0]),
             Password = Uri.UnescapeDataString(credentials[1]),
             SslMode = SslMode.VerifyFull,
+            GssEncryptionMode = GssEncryptionMode.Disable,
+            Timeout = 30,
             MaxPoolSize = 8
         }.ConnectionString;
     }
@@ -39,6 +41,22 @@ internal static class HostedPilot
     public static async Task PrepareAsync(IServiceProvider services, IConfiguration configuration)
     {
         var db = services.GetRequiredService<InvoicingDb>();
+        var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("HostedPilot");
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await db.Database.OpenConnectionAsync();
+                break;
+            }
+            catch (NpgsqlException ex) when (ex.IsTransient && attempt < 3)
+            {
+                logger.LogWarning("PostgreSQL connection attempt {Attempt} failed while starting the hosted service.", attempt);
+                await Task.Delay(TimeSpan.FromSeconds(2 * attempt));
+            }
+        }
+
+        logger.LogInformation("Connected to PostgreSQL. Applying hosted database migrations.");
         await db.Database.MigrateAsync();
         // A separate database prevents publishing any accounts from the installed Windows demo.
         if (await db.Accounts.AnyAsync(x => x.DevelopmentPasswordHash != null))
