@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:FbrInvoicing.Desktop"
         xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
-        Title="FBR Invoicing" Width="1280" Height="800" MinWidth="900" MinHeight="640"
+        Title="FBR Invoicing" Icon="Assets/FbrInvoicing.ico" Width="1280" Height="800" MinWidth="900" MinHeight="640"
         WindowStartupLocation="CenterScreen" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="14"
         Background="{StaticResource Canvas}" UseLayoutRounding="True" SnapsToDevicePixels="True" Closing="OnClosing">
     <Grid Background="{StaticResource Canvas}">

@@ -11,6 +11,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDirectory}
 OutputBaseFilename=FBR-Invoicing-Setup-{#AppVersion}-win-x64
+SetupIconFile={#AppIcon}
 Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern

@@ -61,7 +61,8 @@ if ($Portable) {
         $InnoCompiler = if ($command) { $command.Source } else { Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe' }
     }
     if (-not (Test-Path -LiteralPath $InnoCompiler)) { throw 'Inno Setup 6 is required to compile the Windows installer.' }
-    & $InnoCompiler "/DAppVersion=$Version" "/DPayload=$payload" "/DOutputDirectory=$($output.FullName)" (Join-Path $PSScriptRoot 'FbrInvoicing.iss')
+    $icon = Join-Path $workspace 'desktop/FbrInvoicing.Desktop/Assets/FbrInvoicing.ico'
+    & $InnoCompiler "/DAppVersion=$Version" "/DPayload=$payload" "/DOutputDirectory=$($output.FullName)" "/DAppIcon=$icon" (Join-Path $PSScriptRoot 'FbrInvoicing.iss')
     if ($LASTEXITCODE -ne 0) { throw 'The Windows installer could not be compiled.' }
     $asset = Join-Path $output.FullName "FBR-Invoicing-Setup-$Version-win-x64.exe"
 }

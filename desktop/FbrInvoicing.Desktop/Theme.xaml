@@ -1,5 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.MergedDictionaries>
+        <ResourceDictionary Source="Assets/Brand.xaml"/>
+    </ResourceDictionary.MergedDictionaries>
     <SolidColorBrush x:Key="Ink" Color="#182923"/>
     <SolidColorBrush x:Key="Muted" Color="#556760"/>
     <SolidColorBrush x:Key="Canvas" Color="#F4F6F2"/>
@@ -19,11 +22,7 @@
         <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
     <DataTemplate x:Key="BrandMark">
-        <Border Width="35" Height="35" CornerRadius="10" Background="{StaticResource Lime}">
-            <Path Width="17" Height="21" Stretch="Uniform" Stroke="{StaticResource Pine}" StrokeThickness="2"
-                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                  Data="M 1,1 H 17 V 23 L 13,20 L 9,23 L 5,20 L 1,23 Z M 5,7 H 13 M 5,12 H 11"/>
-        </Border>
+        <Image Width="35" Height="35" Source="{StaticResource AppLogo}" Stretch="Uniform"/>
     </DataTemplate>
     <Style x:Key="Card" TargetType="Border">
         <Setter Property="Background" Value="{StaticResource Surface}"/>
