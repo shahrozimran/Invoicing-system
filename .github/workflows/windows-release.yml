@@ -1,0 +1,54 @@
+name: Publish Windows release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      VERSION: 1.0.${{ github.run_number }}
+      RELEASE_DIRECTORY: ${{ runner.temp }}\fbr-windows-release
+    steps:
+      - name: Check out the pushed commit
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        uses: actions/setup-dotnet@9a946fdbd5fb07b82b2f5a4466058b876ab72bb2 # v5.3.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the Windows installer
+        run: ./desktop/packaging/Build-WindowsRelease.ps1 -Version $env:VERSION -OutputDirectory $env:RELEASE_DIRECTORY
+      - name: Install and verify the local demo
+        run: |
+          $setup = Join-Path $env:RELEASE_DIRECTORY "FBR-Invoicing-Setup-$env:VERSION-win-x64.exe"
+          $install = Join-Path $env:RUNNER_TEMP 'fbr-installed-smoke'
+          $setupProcess = Start-Process -FilePath $setup -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="{0}"' -f $install) -WindowStyle Hidden -Wait -PassThru
+          if ($setupProcess.ExitCode -ne 0) { throw "Installer failed with exit code $($setupProcess.ExitCode)." }
+          $exe = Join-Path $install 'FbrInvoicing.Desktop.exe'
+          $demo = Start-Process -FilePath $exe -ArgumentList '--verify-local-demo' -WindowStyle Hidden -PassThru
+          if (-not $demo.WaitForExit(150000)) { throw 'The packaged demo did not start in time.' }
+          if ($demo.ExitCode -ne 0) { throw "Packaged demo failed with exit code $($demo.ExitCode)." }
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v$env:VERSION"
+          $installer = Join-Path $env:RELEASE_DIRECTORY "FBR-Invoicing-Setup-$env:VERSION-win-x64.exe"
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) { Write-Output "Release $tag is already published."; exit 0 }
+          gh release create $tag $installer "$installer.sha256" --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "FBR Invoicing $tag" --generate-notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

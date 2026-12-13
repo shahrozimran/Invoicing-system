@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+**/.vs/
+**/artifacts/
+**/TestResults/
+**/appsettings.Local.json
+**/.env
+output/

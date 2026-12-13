@@ -1,0 +1,68 @@
+<UserControl x:Class="FbrInvoicing.Desktop.WorkspaceModuleView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,16">
+            <Button x:Name="RefreshButton" DockPanel.Dock="Right" Content="Refresh" Style="{StaticResource Secondary}" Click="Refresh_Click"
+                    VerticalAlignment="Center" Margin="10,0,0,0"/>
+            <StackPanel>
+                <TextBlock x:Name="PageTitle" Style="{StaticResource PageTitle}" TextWrapping="Wrap"/>
+                <TextBlock x:Name="PageSummary" Foreground="{StaticResource Muted}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+        </DockPanel>
+        <Border Grid.Row="1" Style="{StaticResource Card}">
+            <Grid>
+                <Grid x:Name="DataPanel" Visibility="Collapsed">
+                    <DataGrid x:Name="ReportGrid" Style="{StaticResource Table}" IsReadOnly="True" CanUserSortColumns="False"
+                              AutomationProperties.Name="Workspace results"/>
+                    <TextBlock x:Name="EmptyReport" Text="No records to show yet." IsHitTestVisible="False" Foreground="{StaticResource Muted}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Grid>
+                <Grid x:Name="DiscussionPanel" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <ScrollViewer x:Name="DiscussionScroll" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="16">
+                            <TextBlock x:Name="EmptyDiscussion" Text="No messages yet." Foreground="{StaticResource Muted}" Margin="8"/>
+                            <ItemsControl x:Name="DiscussionFeed">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Style="{StaticResource Card}" Background="{StaticResource Canvas}" Margin="0,0,0,8" Padding="12">
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding SentLabel}" Foreground="{StaticResource Muted}" FontSize="12"
+                                                               Margin="8,0,0,0"/>
+                                                    <TextBlock Text="{Binding Author}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding Body}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <Border Grid.Row="1" Padding="14" BorderBrush="{StaticResource SoftLine}" BorderThickness="0,1,0,0">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="Post message" Style="{StaticResource Action}" Margin="8,0,0,0"
+                                    Click="Post_Click" VerticalAlignment="Bottom"/>
+                            <TextBox x:Name="MessageInput" Height="72" MaxLength="2000" AcceptsReturn="True" TextWrapping="Wrap" Style="{StaticResource Input}"
+                                     Padding="12,7,12,7" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                                     AutomationProperties.Name="Message to your company"/>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+                <StackPanel x:Name="PendingPanel" Visibility="Collapsed" Margin="24">
+                    <TextBlock Text="Workflow pending" Style="{StaticResource SectionTitle}" Margin="0,0,0,8"/>
+                    <TextBlock x:Name="PendingText" Foreground="{StaticResource Muted}" TextWrapping="Wrap" MaxWidth="520" HorizontalAlignment="Left"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

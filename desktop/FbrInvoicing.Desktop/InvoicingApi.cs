@@ -1,0 +1,192 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace FbrInvoicing.Desktop;
+
+internal sealed class InvoicingApi : IDisposable
+{
+    private readonly HttpClient _http = new(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        BaseAddress = new Uri("http://127.0.0.1:5075/"),
+        Timeout = TimeSpan.FromSeconds(12)
+    };
+    private string? _token;
+
+    public async Task<Session> SignInAsync(string userId, string password)
+    {
+        SignOut();
+        var token = await SendAsync<LoginResponse>(HttpMethod.Post, "development/sign-in",
+            new { userId, password }, authorize: false);
+        if (string.IsNullOrWhiteSpace(token.AccessToken))
+            throw new InvalidDataException("The server did not return a sign-in token.");
+        _token = token.AccessToken;
+        try
+        {
+            return await SendAsync<Session>(HttpMethod.Get, "session");
+        }
+        catch
+        {
+            SignOut();
+            throw;
+        }
+    }
+
+    public Task<DraftPage> ListDraftsAsync(int offset, string? query = null, string? status = null)
+    {
+        var path = $"invoices/drafts?limit=50&offset={offset}";
+        if (query is not null)
+            path += $"&q={Uri.EscapeDataString(query)}";
+        if (status is not null)
+            path += $"&status={Uri.EscapeDataString(status)}";
+        return SendAsync<DraftPage>(HttpMethod.Get, path);
+    }
+
+    public Task<DraftDetails> GetDraftAsync(Guid id) =>
+        SendAsync<DraftDetails>(HttpMethod.Get, $"invoices/drafts/{id}");
+
+    public Task<DraftDetails> CreateDraftAsync(Guid requestId, DraftInput draft) =>
+        SendAsync<DraftDetails>(HttpMethod.Post, "invoices/drafts", new { requestId, draft });
+
+    public Task<DraftDetails> UpdateDraftAsync(Guid id, Guid expectedRevision, DraftInput draft) =>
+        SendAsync<DraftDetails>(HttpMethod.Put, $"invoices/drafts/{id}", new { expectedRevision, draft });
+
+    public Task<DraftDetails> ConfirmDraftAsync(Guid id, Guid expectedRevision) =>
+        SendAsync<DraftDetails>(HttpMethod.Post, $"invoices/drafts/{id}/confirm", new { expectedRevision });
+
+    public Task<InvoiceLookups> ListInvoiceLookupsAsync() =>
+        SendAsync<InvoiceLookups>(HttpMethod.Get, "invoices/lookups");
+
+    public Task<TodoWorkspace> GetTodoAsync() => SendAsync<TodoWorkspace>(HttpMethod.Get, "todo?includeDeleted=true");
+
+    public Task<TodoEntry> SaveTodoAsync(Guid id, Guid revision, TodoFields fields, TodoUpload[]? addFiles = null, Guid[]? removeFiles = null) =>
+        SendAsync<TodoEntry>(HttpMethod.Put, $"todo/items/{id}", new TodoSave(revision, fields, addFiles, removeFiles));
+
+    public Task<TodoEntry> DeleteTodoAsync(Guid id, Guid revision) =>
+        SendAsync<TodoEntry>(HttpMethod.Delete, $"todo/items/{id}?expectedRevision={revision}");
+
+    public Task<TodoEntry> RestoreTodoAsync(Guid id, Guid revision) =>
+        SendAsync<TodoEntry>(HttpMethod.Put, $"todo/items/{id}/restore?expectedRevision={revision}");
+
+    public async Task<byte[]> DownloadTodoAttachmentAsync(Guid task, Guid file)
+    {
+        using var request = CreateRequest(HttpMethod.Get, $"todo/items/{task}/attachments/{file}", authorize: true);
+        using var response = await _http.SendAsync(request);
+        await EnsureSuccessAsync(response);
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
+    public Task<TodoStage> AddTodoStageAsync(Guid id, string name) =>
+        SendAsync<TodoStage>(HttpMethod.Put, $"todo/stages/{id}", new { name });
+
+    public Task<WorkspaceReport> GetWorkspaceReportAsync(string kind) =>
+        SendAsync<WorkspaceReport>(HttpMethod.Get, $"workspace/reports/{Uri.EscapeDataString(kind)}");
+
+    public Task<WorkspaceMessage[]> GetWorkspaceMessagesAsync() =>
+        SendAsync<WorkspaceMessage[]>(HttpMethod.Get, "workspace/messages");
+
+    public Task<WorkspaceMessage> SendWorkspaceMessageAsync(Guid id, string body) =>
+        SendAsync<WorkspaceMessage>(HttpMethod.Put, $"workspace/messages/{id}", new { body });
+
+    public Task<CompanySummary[]> ListCompaniesAsync() =>
+        SendAsync<CompanySummary[]>(HttpMethod.Get, "admin/companies");
+
+    public Task<CompanySummary> CreateCompanyAsync(string code, string name) =>
+        SendAsync<CompanySummary>(HttpMethod.Post, "admin/companies", new { code, name });
+
+    public Task<Session[]> ListAccountsAsync(Guid companyId) =>
+        SendAsync<Session[]>(HttpMethod.Get, $"admin/accounts?companyId={companyId}");
+
+    public Task<Session> CreateAccountAsync(Guid companyId, string userId, string displayName, string role, string password) =>
+        SendAsync<Session>(HttpMethod.Post, "admin/accounts",
+            new { companyId, userId, displayName, role, developmentPassword = password });
+
+    public Task<Session> SetAccountStatusAsync(Guid id, bool isEnabled) =>
+        SendAsync<Session>(HttpMethod.Patch, $"admin/accounts/{id}/status", new { isEnabled });
+
+    public void SignOut() => _token = null;
+
+    public void Dispose() => _http.Dispose();
+
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body = null, bool authorize = true)
+    {
+        using var request = CreateRequest(method, path, authorize);
+        if (body is not null)
+            request.Content = JsonContent.Create(body);
+        using var response = await _http.SendAsync(request);
+        await EnsureSuccessAsync(response);
+        return await response.Content.ReadFromJsonAsync<T>()
+            ?? throw new InvalidDataException("The server returned an empty response.");
+    }
+
+    private HttpRequestMessage CreateRequest(HttpMethod method, string path, bool authorize)
+    {
+        var request = new HttpRequestMessage(method, $"api/v1/{path}");
+        if (authorize && _token is not null)
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _token);
+        return request;
+    }
+
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response)
+    {
+        if (!response.IsSuccessStatusCode)
+        {
+            ApiError? error = null;
+            if (response.Content.Headers.ContentType?.MediaType is "application/json" or "application/problem+json")
+            {
+                try { error = await response.Content.ReadFromJsonAsync<ApiError>(); }
+                catch (JsonException) { }
+            }
+            throw new ApiException(response.StatusCode, error?.Error ?? error?.Title ?? ErrorMessage(response.StatusCode));
+        }
+    }
+
+    private static string ErrorMessage(HttpStatusCode status) => status switch
+    {
+        HttpStatusCode.Unauthorized => "Check your User ID and password, or sign in again.",
+        HttpStatusCode.Forbidden => "This account does not have access to that action.",
+        HttpStatusCode.NotFound => "The requested record was not found.",
+        _ => $"The server could not complete the request. HTTP {(int)status}."
+    };
+
+    private sealed record LoginResponse(string AccessToken);
+    private sealed record ApiError(string? Error, string? Title);
+}
+
+internal sealed class ApiException(HttpStatusCode status, string message) : Exception(message)
+{
+    public HttpStatusCode Status { get; } = status;
+}
+
+internal sealed record CompanySummary(Guid Id, string Code, string Name)
+{
+    public string Label => $"{Name} ({Code})";
+}
+
+internal sealed record Session(Guid Id, string UserId, string DisplayName, string Role, bool IsEnabled, CompanySummary? Company)
+{
+    public bool CanEditDrafts => Role is "InvoiceOperator" or "CompanyAdministrator";
+    public bool CanManageAccounts => Role is "PlatformAdministrator" or "CompanyAdministrator";
+    public bool IsPlatformAdministrator => Role == "PlatformAdministrator";
+    public string RoleLabel => Role switch
+    {
+        "PlatformAdministrator" => "Platform administrator",
+        "CompanyAdministrator" => "Company administrator",
+        "InvoiceOperator" => "Invoice operator",
+        _ => Role
+    };
+    public string StatusLabel => IsEnabled ? "Enabled" : "Disabled";
+}
+
+internal sealed record DraftSummary(Guid Id, Guid Revision, string BuyerName, DateOnly InvoiceDate,
+    string? CustomerReference, decimal PreTaxTotal, DateTimeOffset UpdatedAt, decimal SalesTaxTotal, DateTimeOffset? ConfirmedAt)
+{
+    public string Status => ConfirmedAt is null ? "Draft" : "Confirmed";
+}
+internal sealed record DraftPage(DraftSummary[] Items, bool HasMore);
+internal sealed record DraftDetails(Guid Id, Guid CompanyId, Guid Revision, string BuyerName, DateOnly InvoiceDate,
+    string? CustomerReference, decimal PreTaxTotal, DraftLine[] Lines, DateTimeOffset UpdatedAt,
+    InvoiceDetails? Details, decimal SalesTaxTotal, DateTimeOffset? ConfirmedAt);
